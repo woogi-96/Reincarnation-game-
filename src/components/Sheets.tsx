@@ -1,0 +1,160 @@
+import { useEffect, useRef, useState } from 'react';
+import { useGame } from '../App';
+import { DAYS } from '../data/days';
+import { currentSoul, MAX_QUESTIONS, QUESTION_COST } from '../state/gameReducer';
+import { interrogate } from '../api/interrogate';
+import { Btn, Portrait } from './common';
+
+function Sheet({ title, children, onClose }: { title: React.ReactNode; children: React.ReactNode; onClose: () => void }) {
+  return (
+    <div className="sheet-layer" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-grip" />
+        <div className="sheet-head">
+          {title}
+          <button type="button" className="sheet-close" onClick={onClose} aria-label="닫기">✕</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function suspicionLabel(v: number) {
+  if (v >= 70) return { t: '진땀', c: 'hi' };
+  if (v >= 40) return { t: '당황', c: 'mid' };
+  return { t: '평온', c: 'lo' };
+}
+
+export function InterrogateSheet() {
+  const { s, dispatch, portraits } = useGame();
+  const soul = currentSoul(s)!;
+  const [text, setText] = useState('');
+  const logRef = useRef<HTMLDivElement>(null);
+  const remaining = MAX_QUESTIONS - s.asked;
+  const online = s.aiMode === 'online';
+  const sus = suspicionLabel(s.suspicion);
+
+  useEffect(() => {
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: 'smooth' });
+  }, [s.chatLog.length, s.waiting]);
+
+  const askOffline = (qi: number) => {
+    const q = soul.questions![qi];
+    dispatch({ type: 'ASK_START', text: q.q, id: String(qi) });
+    setTimeout(() => dispatch({ type: 'ASK_ANSWER', text: q.a, reveal: !!q.reveal, suspicion: q.suspicion ?? 30 }), 650);
+  };
+
+  const askOnline = async (question: string) => {
+    const qText = question.trim().slice(0, 120);
+    if (!qText || s.waiting || remaining <= 0) return;
+    setText('');
+    const history = s.chatLog;
+    dispatch({ type: 'ASK_START', text: qText });
+    try {
+      const r = await interrogate(soul.id, qText, history);
+      dispatch({ type: 'ASK_ANSWER', text: r.reply, reveal: r.revealTruth, suspicion: r.suspicion });
+    } catch {
+      dispatch({ type: 'ASK_FAIL' });
+      dispatch({ type: 'AI_MODE', mode: 'offline' });
+      dispatch({ type: 'SYSTEM', text: 'AI 연결이 불안정해 오프라인 질문 모드로 전환했습니다. (질문 횟수·시간은 차감되지 않았습니다)' });
+    }
+  };
+
+  const chips = (soul.chips ?? soul.questions?.map((q) => q.q) ?? []).slice(0, 3);
+
+  return (
+    <Sheet
+      onClose={() => dispatch({ type: 'CLOSE_SHEET' })}
+      title={
+        <div className="ask-title">
+          <Portrait src={portraits[soul.id]} name={soul.name} size={44} className={`round sus-${sus.c}`} />
+          <div>
+            <b>{soul.name} 심문</b>
+            <div className="ask-meta">
+              <span className={`sus sus-${sus.c}`}>
+                의심도 <i style={{ width: `${s.suspicion}%` }} /> {sus.t}
+              </span>
+            </div>
+          </div>
+          <span className="ask-left">
+            남은 질문 <b>{remaining}</b>
+            <small>질문당 -{QUESTION_COST}초</small>
+          </span>
+        </div>
+      }
+    >
+      <div className="chat" ref={logRef}>
+        {s.chatLog.length === 0 && <div className="chat-empty">{online ? '자유롭게 질문하세요. AI 망자가 성격대로 답합니다.' : '아래 질문을 골라 물어보세요.'}</div>}
+        {s.chatLog.map((l, i) => (
+          <div key={i} className={`line ${l.role}`}>
+            {l.role === 'npc' && <Portrait src={portraits[soul.id]} name={soul.name} size={26} className="round tiny" />}
+            <p>{l.text}</p>
+          </div>
+        ))}
+        {s.waiting && (
+          <div className="line npc">
+            <Portrait src={portraits[soul.id]} name={soul.name} size={26} className="round tiny" />
+            <p className="dots"><i /><i /><i /></p>
+          </div>
+        )}
+      </div>
+      {online ? (
+        <div className="ask-input">
+          <div className="chips">
+            {chips.map((c) => (
+              <Btn key={c} kind="chip" disabled={s.waiting || remaining <= 0} onClick={() => askOnline(c)}>{c}</Btn>
+            ))}
+          </div>
+          <form onSubmit={(e) => { e.preventDefault(); void askOnline(text); }}>
+            <input value={text} onChange={(e) => setText(e.target.value)} maxLength={120} placeholder={remaining > 0 ? '질문을 입력하세요…' : '질문 횟수를 모두 썼습니다'} disabled={s.waiting || remaining <= 0} enterKeyHint="send" />
+            <Btn kind="seal" className="send" disabled={s.waiting || remaining <= 0 || !text.trim()} onClick={() => void askOnline(text)} aria-label="질문 보내기">➤</Btn>
+          </form>
+          <div className="ai-note">AI 심문 · Claude</div>
+        </div>
+      ) : (
+        <div className="ask-offline">
+          {soul.questions!.map((q, i) => {
+            const used = s.askedIds.includes(String(i));
+            return (
+              <Btn key={i} kind="chip" className={used ? 'used' : ''} disabled={used || s.waiting || remaining <= 0} onClick={() => askOffline(i)}>
+                {used ? '✓ ' : ''}{q.q}
+              </Btn>
+            );
+          })}
+          <div className="ai-note">오프라인 질문 모드</div>
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+export function RulesSheet() {
+  const { s, dispatch } = useGame();
+  const rules = DAYS.slice(0, s.day + 1).flatMap((d, di) => d.rules.map((r) => ({ r, isNew: di === s.day, label: d.label })));
+  return (
+    <Sheet onClose={() => dispatch({ type: 'CLOSE_SHEET' })} title={<b className="rules-title">📜 저승 심판 규칙서</b>}>
+      <div className="rules-body">
+        <ol className="rules-list">
+          {rules.map(({ r, isNew, label }) => (
+            <li key={r} className={isNew && s.day > 0 ? 'new' : ''}>
+              <span>{r}</span>
+              <small>{label}{isNew && s.day > 0 ? ' · 신규' : ''}</small>
+            </li>
+          ))}
+        </ol>
+        <div className="rules-order">
+          <b>판정 우선순위</b>
+          <p>{s.day >= 3 && '① 뇌물 → 지옥 '}{s.day >= 1 && `${s.day >= 3 ? '②' : '①'} 생명 구함 → 천국 `}{`${s.day >= 3 ? '③' : s.day >= 1 ? '②' : '①'} 점수 합계`}</p>
+          <div className="score-scale">
+            <span className="hell">-3 이하<br />지옥</span>
+            <span className="reborn">-2 ~ +2<br />환생</span>
+            <span className="heaven">+3 이상<br />천국</span>
+          </div>
+          {s.day >= 2 && <p className="small">붉은 얼룩 카드는 질문으로 진짜 기록을 확인하세요.</p>}
+        </div>
+        <p className="small muted">규칙서를 보는 동안 타이머가 멈춥니다.</p>
+      </div>
+    </Sheet>
+  );
+}
