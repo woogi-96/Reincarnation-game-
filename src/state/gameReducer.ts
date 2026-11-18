@@ -6,7 +6,8 @@ import { judge, type JudgeResult } from '../engine/verdict';
 export const MAX_QUESTIONS = 4;
 export const QUESTION_COST = 6;
 
-export type Screen = 'title' | 'memo' | 'play' | 'dayEnd' | 'ending';
+export type Screen = 'title' | 'story' | 'memo' | 'explore' | 'play' | 'dayEnd' | 'ending';
+export const PERFECT_BONUS = 50;
 
 export interface GameState {
   screen: Screen;
@@ -32,11 +33,18 @@ export interface GameState {
   waiting: boolean;
   sheet: 'none' | 'ask' | 'rules';
   chatLog: ChatLine[];
-  lastResult?: JudgeResult & { coinDelta: number };
+  lastResult?: JudgeResult & { coinDelta: number; perfect?: boolean };
   selfVerdict?: { verdict: Verdict | 'timeout'; answer: Verdict };
   aiMode: 'checking' | 'online' | 'offline';
   /** 행적 진실 공개 애니메이션 트리거 */
   revealTick: number;
+  /** 'day' = 일차 시작 컷신, 'epilogue' = 엔딩 직전 */
+  story: 'day' | 'epilogue';
+  /** 기억 구슬·질문으로 진실이 드러난 망자 id (일차를 넘어 유지) */
+  revealedIds: string[];
+  orbsTaken: string[];
+  coinsTaken: string[];
+  perfects: number;
 }
 
 export type Action =
@@ -50,7 +58,13 @@ export type Action =
   | { type: 'ASK_FAIL' }
   | { type: 'SYSTEM'; text: string }
   | { type: 'TAKE_BRIBE' }
-  | { type: 'JUDGE'; verdict: Verdict | 'timeout' }
+  | { type: 'JUDGE'; verdict: Verdict | 'timeout'; perfect?: boolean }
+  | { type: 'HOLD'; on: boolean }
+  | { type: 'STORY_DONE' }
+  | { type: 'SIT' }
+  | { type: 'PICK_ORB'; id: string; revealSoul?: string }
+  | { type: 'COIN'; id: string; value: number }
+  | { type: 'NEXT_EXPLORE' }
   | { type: 'NEXT' }
   | { type: 'NEXT_DAY' }
   | { type: 'RESTART' }
@@ -82,12 +96,17 @@ export const initialState: GameState = {
   chatLog: [],
   aiMode: 'checking',
   revealTick: 0,
+  story: 'day',
+  revealedIds: [],
+  orbsTaken: [],
+  coinsTaken: [],
+  perfects: 0,
 };
 
 function soulReset(s: GameState): Partial<GameState> {
   return {
     timeLeft: DAYS[s.day].time,
-    revealed: false,
+    revealed: !!s.daySouls[s.idx] && s.revealedIds.includes(s.daySouls[s.idx].id),
     askedIds: [],
     asked: 0,
     suspicion: 0,
@@ -112,14 +131,30 @@ export function gameReducer(s: GameState, a: Action): GameState {
       if (import.meta.env.DEV) {
         try { day = Math.min(DAYS.length - 1, Math.max(0, Number(new URLSearchParams(location.search).get('debugDay') ?? 0) || 0)); } catch { /* noop */ }
       }
-      return { ...initialState, aiMode: s.aiMode, screen: 'memo', day };
+      return { ...initialState, aiMode: s.aiMode, screen: 'story', story: 'day', day };
     }
     case 'BEGIN_DAY': {
       const day = DAYS[s.day];
       const daySouls = day.self ? [buildSelfCard(s.mercy, s.bribes)] : day.souls;
-      const next = { ...s, screen: 'play' as const, idx: 0, daySouls, dayCorrect: 0, dayJudged: 0, dayMercy: 0, dayCoins: 0 };
+      return { ...s, screen: 'explore', idx: 0, daySouls, dayCorrect: 0, dayJudged: 0, dayMercy: 0, dayCoins: 0, sheet: 'none' };
+    }
+    case 'STORY_DONE':
+      return { ...s, screen: s.story === 'epilogue' ? 'ending' : 'memo' };
+    case 'SIT': {
+      if (s.screen !== 'explore' || s.idx >= s.daySouls.length) return s;
+      const next = { ...s, screen: 'play' as const };
       return { ...next, ...soulReset(next) };
     }
+    case 'PICK_ORB': {
+      if (s.orbsTaken.includes(a.id)) return s;
+      const revealedIds = a.revealSoul && !s.revealedIds.includes(a.revealSoul) ? [...s.revealedIds, a.revealSoul] : s.revealedIds;
+      return { ...s, orbsTaken: [...s.orbsTaken, a.id], revealedIds };
+    }
+    case 'COIN':
+      if (s.coinsTaken.includes(a.id)) return s;
+      return { ...s, coinsTaken: [...s.coinsTaken, a.id], coins: s.coins + a.value, dayCoins: s.dayCoins + a.value };
+    case 'HOLD':
+      return { ...s, waiting: a.on };
     case 'TICK': {
       if (s.screen !== 'play' || s.locked || s.sheet !== 'none' || s.waiting) return s;
       const t = Math.max(0, s.timeLeft - a.dt);
@@ -150,6 +185,7 @@ export function gameReducer(s: GameState, a: Action): GameState {
         waiting: false,
         suspicion: a.suspicion,
         revealed: s.revealed || reveal,
+        revealedIds: reveal && soul ? [...s.revealedIds, soul.id] : s.revealedIds,
         revealTick: reveal ? s.revealTick + 1 : s.revealTick,
         chatLog: [...s.chatLog, { role: 'npc', text: a.text }, ...(reveal ? [{ role: 'system' as const, text: '진실이 드러났다! 기록 카드가 진짜 기록으로 바뀐다.' }] : [])],
       };
@@ -171,7 +207,8 @@ export function gameReducer(s: GameState, a: Action): GameState {
         return { ...s, locked: true, sheet: 'none', selfVerdict: { verdict: a.verdict, answer: r.answer }, lastResult: { ...r, coinDelta: 0 } };
       }
       const ok = r.outcome === 'correct' || r.outcome === 'mercy';
-      const coinDelta = ok ? 100 : 0;
+      const perfect = ok && !!a.perfect;
+      const coinDelta = ok ? 100 + (perfect ? PERFECT_BONUS : 0) : 0;
       return {
         ...s,
         locked: true,
@@ -185,12 +222,17 @@ export function gameReducer(s: GameState, a: Action): GameState {
         dayMercy: s.dayMercy + (r.outcome === 'mercy' ? 1 : 0),
         coins: s.coins + coinDelta,
         dayCoins: s.dayCoins + coinDelta,
-        lastResult: { ...r, coinDelta },
+        perfects: s.perfects + (perfect ? 1 : 0),
+        lastResult: { ...r, coinDelta, perfect },
       };
+    }
+    case 'NEXT_EXPLORE': {
+      if (DAYS[s.day].self || s.idx + 1 >= s.daySouls.length) return gameReducer(s, { type: 'NEXT' });
+      return { ...s, idx: s.idx + 1, screen: 'explore', locked: false, lastResult: undefined, sheet: 'none', chatLog: [] };
     }
     case 'NEXT': {
       const day = DAYS[s.day];
-      if (day.self) return { ...s, screen: 'ending' };
+      if (day.self) return { ...s, screen: 'story', story: 'epilogue' };
       if (s.idx + 1 < s.daySouls.length) {
         const next = { ...s, idx: s.idx + 1 };
         return { ...next, ...soulReset(next) };
@@ -198,7 +240,7 @@ export function gameReducer(s: GameState, a: Action): GameState {
       return { ...s, screen: 'dayEnd', sheet: 'none' };
     }
     case 'NEXT_DAY':
-      return { ...s, screen: 'memo', day: Math.min(DAYS.length - 1, s.day + 1) };
+      return { ...s, screen: 'story', story: 'day', day: Math.min(DAYS.length - 1, s.day + 1) };
     case 'RESTART':
       return { ...initialState, aiMode: s.aiMode };
     case 'AI_MODE':

@@ -13,7 +13,7 @@ import { mesh, toon } from './materials';
 import { PaintShader } from './post';
 import { canvas, hanjiTexture, irworobongdoTexture, mountainTexture, paperGrainTexture, rng, skyTexture, softSprite, stoneTexture, tex } from './textures';
 
-export type ShotName = 'title' | 'memo' | 'play' | 'dayEnd' | 'ending';
+export type ShotName = 'title' | 'memo' | 'play' | 'dayEnd' | 'ending' | 'explore';
 export type Mood = 'night' | 'dawn' | 'hell' | 'gray';
 
 interface Shot { pos: THREE.Vector3; target: THREE.Vector3; fov: number; centerY: number }
@@ -21,6 +21,8 @@ interface Shot { pos: THREE.Vector3; target: THREE.Vector3; fov: number; centerY
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 const THRONE_POS = V(-7.5, 0, -2.5);
+/** SD 망자가 창구 카운터 위로 보이도록 서는 발판 높이 */
+const BOOTH_STEP = 0.3;
 
 function shotFor(name: ShotName, aspect: number): Shot {
   const portrait = aspect < 0.8;
@@ -41,6 +43,8 @@ function shotFor(name: ShotName, aspect: number): Shot {
       return portrait
         ? { pos: V(0, 1.6, 1.6), target: V(0, 1.47, 0), fov: 56, centerY: 0.26 }
         : { pos: V(0, 1.5, 2.3), target: V(0, 1.3, 0), fov: 38, centerY: 0.5 };
+    case 'explore':
+      return { pos: V(0, 4, 6), target: V(0, 1, 0), fov: portrait ? 58 : 48, centerY: portrait ? 0.42 : 0.5 };
     case 'ending':
       return portrait
         ? { pos: V(0.5, 1.3, -1.6), target: V(0, 2.6, -12), fov: 60, centerY: 0.45 }
@@ -49,6 +53,23 @@ function shotFor(name: ShotName, aspect: number): Shot {
 }
 
 interface Effect { update(t: number, dt: number): boolean; kill?: () => void }
+
+export type InteractKind = 'soul' | 'orb' | 'booth' | 'yeomra' | 'staff' | 'ghost';
+export interface Interactable { id: string; kind: InteractKind; label: string; x: number; z: number; r: number }
+export interface OrbSpec { id: string; x: number; z: number; color: string }
+export interface CoinSpec { id: string; x: number; z: number }
+
+/** 탐색 가능 구역과 장애물 (마당) */
+const BOUNDS = { x0: -8.6, x1: 6.8, z0: -8.1, z1: 2.7 };
+const RECTS: [number, number, number, number][] = [
+  [-1.4, 0.12, 1.4, 0.82], // 창구 카운터
+  [-9.4, -3.9, -5.85, -1.15], // 염라 집무석
+];
+const CIRCLES: [number, number, number][] = [
+  ...[-2.5, -6.7].flatMap((z) => [[-2.6, z, 0.45], [2.6, z, 0.45]] as [number, number, number][]),
+  [5.5, -6, 0.6],
+];
+const SEAT = V(0, 0, 1.35);
 
 export class World {
   renderer!: THREE.WebGLRenderer;
@@ -93,7 +114,7 @@ export class World {
   init(container: HTMLElement) {
     this.container = container;
     const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+    r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.NoToneMapping;
     container.appendChild(r.domElement);
@@ -272,10 +293,12 @@ export class World {
     const booth = buildBooth();
     this.scene.add(booth.group);
     this.boothStamp = booth.stamp;
+    this.boothUpper = booth.upper;
     const bl = buildLantern(0.85);
     bl.position.set(1.05, 2.05, 0.7);
     bl.userData.swing = 3;
     this.scene.add(bl);
+    this.boothLantern = bl;
     this.ambientLanterns.push(bl);
     // 매화
     const t1 = buildBlossomTree(3);
@@ -296,6 +319,8 @@ export class World {
     this.ambientLanterns.push(tl);
   }
   ambientLanterns: THREE.Group[] = [];
+  boothUpper!: THREE.Group;
+  boothLantern!: THREE.Group;
 
   buildCast() {
     this.yeomra = buildYeomra(YEOMRA_LOOK as unknown as CharacterLook);
@@ -380,6 +405,7 @@ export class World {
 
   setShot(name: ShotName, instant = false) {
     this.shotName = name;
+    this.setExploreActive(name === 'explore');
     const s = name === 'play' ? this.shotPlay() : shotFor(name, this.aspect());
     if (instant) {
       this.applyCam(s);
@@ -420,7 +446,7 @@ export class World {
       this.soul.dispose();
     }
     const ch = buildHuman(look, seed);
-    ch.root.position.set(2.4, 0, 0);
+    ch.root.position.set(2.4, BOOTH_STEP, 0);
     this.scene.add(ch.root);
     this.soul = ch;
     this.soulState = { mode: 'enter', t: 0 };
@@ -439,6 +465,7 @@ export class World {
   soulSuspicion(s: number) { this.soul?.setSuspicion(s); }
   soulTalk(ms?: number) { this.soul?.talk(ms); }
   yeomraTalk(ms?: number) { this.yeomra.talk(ms); this.staff.talk(ms); }
+  queueTalk(id: string, ms?: number) { this.queue.find((q) => q.id === id)?.ch.talk(ms); }
   yeomraExpression(e: Expression) { this.yeomra.setExpression(e); }
 
   dismissSoul(v: Verdict | 'timeout') {
@@ -498,6 +525,232 @@ export class World {
     this.stampColor.set(v === '천국' ? '#ffe08a' : v === '환생' ? '#8af0dc' : '#ff7a5a');
   }
 
+  // ───────────────────────── 탐색 모드 ─────────────────────────
+  player: Character | null = null;
+  playerHeading = Math.PI;
+  moveInput = { x: 0, y: 0 };
+  walkPhase = 0;
+  queue: { id: string; ch: Character }[] = [];
+  orbObjs = new Map<string, THREE.Group>();
+  coinObjs = new Map<string, THREE.Object3D>();
+  interactables: Interactable[] = [];
+  nearestId: string | null = null;
+  onNearest?: (it: Interactable | null) => void;
+  onCoin?: (id: string) => void;
+  followTarget = V(0, 0, 0);
+
+  ensurePlayer(look: CharacterLook) {
+    if (this.player) return;
+    const ch = buildHuman(look, 3);
+    ch.root.position.set(1.9, 0, 1.6);
+    ch.root.visible = false;
+    this.scene.add(ch.root);
+    this.player = ch;
+    this.followTarget.copy(ch.root.position);
+  }
+
+  setExploreActive(on: boolean) {
+    if (this.player) this.player.root.visible = on;
+    if (this.boothUpper) { this.boothUpper.visible = !on; this.boothLantern.visible = !on; }
+    this.queue.forEach((q) => (q.ch.root.visible = on));
+    if (!on) { this.moveInput = { x: 0, y: 0 }; this.setNearest(null); }
+  }
+
+  placePlayer(x: number, z: number, heading = Math.PI) {
+    if (!this.player) return;
+    this.player.root.position.set(x, 0, z);
+    this.playerHeading = heading;
+    this.player.root.rotation.y = heading;
+    this.followTarget.copy(this.player.root.position);
+  }
+
+  setMoveInput(x: number, y: number) {
+    const l = Math.hypot(x, y);
+    this.moveInput = l > 1 ? { x: x / l, y: y / l } : { x, y };
+  }
+
+  /** 오늘 줄 선 망자들 (앞에서부터) */
+  setQueue(list: { id: string; look: CharacterLook; seed: number }[]) {
+    const keep = new Set(list.map((l) => l.id));
+    this.queue = this.queue.filter((q) => {
+      if (keep.has(q.id)) return true;
+      this.scene.remove(q.ch.root);
+      q.ch.dispose();
+      return false;
+    });
+    list.forEach((l) => {
+      if (!this.queue.find((q) => q.id === l.id)) {
+        const ch = buildHuman(l.look, l.seed);
+        ch.setExpression(l.look.age === 'old' && l.look.eyes === 'gentle' ? 'smile' : 'neutral');
+        this.scene.add(ch.root);
+        this.queue.push({ id: l.id, ch });
+      }
+    });
+    this.queue.sort((a, b) => list.findIndex((l) => l.id === a.id) - list.findIndex((l) => l.id === b.id));
+    this.queue.forEach((q, i) => {
+      q.ch.root.position.set(i % 2 ? 0.35 : -0.35, 0, -1.6 - i * 1.25);
+      q.ch.root.rotation.y = 0;
+      q.ch.root.visible = this.shotName === 'explore';
+    });
+  }
+
+  setOrbs(list: OrbSpec[]) {
+    const keep = new Set(list.map((o) => o.id));
+    for (const [id, g] of this.orbObjs) if (!keep.has(id)) { this.burst(g.position, '#ffe7a8'); this.scene.remove(g); this.orbObjs.delete(id); }
+    list.forEach((o) => {
+      if (this.orbObjs.has(o.id)) return;
+      const g = new THREE.Group();
+      g.add(new THREE.Mesh(new THREE.SphereGeometry(0.16, 24, 16), new THREE.MeshBasicMaterial({ color: o.color, transparent: true, opacity: 0.92 })));
+      g.add(new THREE.Mesh(new THREE.SphereGeometry(0.08, 16, 12), new THREE.MeshBasicMaterial({ color: '#ffffff' })));
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softSprite('dot'), color: o.color, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }));
+      halo.scale.setScalar(1.1);
+      g.add(halo);
+      g.position.set(o.x, 0.75, o.z);
+      g.userData.baseY = 0.75;
+      this.scene.add(g);
+      this.orbObjs.set(o.id, g);
+    });
+  }
+
+  setCoins(list: CoinSpec[]) {
+    const keep = new Set(list.map((c) => c.id));
+    for (const [id, m] of this.coinObjs) if (!keep.has(id)) { this.scene.remove(m); this.coinObjs.delete(id); }
+    list.forEach((c) => {
+      if (this.coinObjs.has(c.id)) return;
+      const g = new THREE.Group();
+      g.add(mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.035, 24), toon('#e8c45a', { emissive: '#8a6a10', emissiveIntensity: 0.9 }), { rot: [Math.PI / 2, 0, 0] }));
+      g.add(mesh(new THREE.BoxGeometry(0.07, 0.07, 0.04), toon('#5a3a10'), { noOutline: true }));
+      g.position.set(c.x, 0.45, c.z);
+      this.scene.add(g);
+      this.coinObjs.set(c.id, g);
+    });
+  }
+
+  burst(at: THREE.Vector3, color: string) {
+    const N = 40;
+    const pos = new Float32Array(N * 3);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ map: softSprite('dot'), color, size: 0.12, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.scene.add(pts);
+    const dirs = Array.from({ length: N }, () => V(Math.random() - 0.5, Math.random() * 0.8 + 0.2, Math.random() - 0.5).normalize());
+    let t = 0;
+    const c = at.clone();
+    this.effects.push({
+      kill: () => this.scene.remove(pts),
+      update: (_, dt) => {
+        t += dt;
+        dirs.forEach((d, i) => pos.set([c.x + d.x * t * 1.6, c.y + d.y * t * 1.6 - t * t, c.z + d.z * t * 1.6], i * 3));
+        geo.attributes.position.needsUpdate = true;
+        (pts.material as THREE.PointsMaterial).opacity = 1 - t / 1.0;
+        if (t > 1) { this.scene.remove(pts); geo.dispose(); return false; }
+        return true;
+      },
+    });
+  }
+
+  setNearest(it: Interactable | null) {
+    const id = it ? it.id : null;
+    if (id === this.nearestId) return;
+    this.nearestId = id;
+    this.onNearest?.(it);
+  }
+
+  collide(p: THREE.Vector3) {
+    const R = 0.3;
+    p.x = THREE.MathUtils.clamp(p.x, BOUNDS.x0, BOUNDS.x1);
+    p.z = THREE.MathUtils.clamp(p.z, BOUNDS.z0, BOUNDS.z1);
+    for (const [x0, z0, x1, z1] of RECTS) {
+      if (p.x > x0 - R && p.x < x1 + R && p.z > z0 - R && p.z < z1 + R) {
+        const dl = p.x - (x0 - R), dr = x1 + R - p.x, dt = p.z - (z0 - R), db = z1 + R - p.z;
+        const m = Math.min(dl, dr, dt, db);
+        if (m === dl) p.x = x0 - R; else if (m === dr) p.x = x1 + R; else if (m === dt) p.z = z0 - R; else p.z = z1 + R;
+      }
+    }
+    for (const [cx, cz, r] of [...CIRCLES, ...this.queue.map((q) => [q.ch.root.position.x, q.ch.root.position.z, 0.28] as [number, number, number])]) {
+      const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz), m = r + R;
+      if (d < m && d > 1e-4) { p.x = cx + (dx / d) * m; p.z = cz + (dz / d) * m; }
+    }
+  }
+
+  updateExplore(t: number, dt: number) {
+    const pl = this.player;
+    if (!pl) return;
+    const root = pl.root;
+    const { x, y } = this.moveInput;
+    const moving = Math.hypot(x, y) > 0.08;
+    if (moving) {
+      const speed = 2.7;
+      const next = root.position.clone().add(V(x * speed * dt, 0, -y * speed * dt));
+      this.collide(next);
+      root.position.copy(next);
+      const want = Math.atan2(x, -y);
+      let d = want - this.playerHeading;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.playerHeading += d * Math.min(1, dt * 12);
+      this.walkPhase += dt * 11;
+    } else this.walkPhase = 0;
+    root.rotation.y = this.playerHeading;
+    root.position.y = moving ? Math.abs(Math.sin(this.walkPhase)) * 0.06 : 0;
+    root.rotation.z = moving ? Math.sin(this.walkPhase) * 0.05 : 0;
+    pl.update(t, dt);
+
+    // 망자들은 가까이 오면 플레이어를 바라본다
+    this.queue.forEach((q) => {
+      const dx = root.position.x - q.ch.root.position.x, dz = root.position.z - q.ch.root.position.z;
+      const want = Math.hypot(dx, dz) < 2.2 ? Math.atan2(dx, dz) : 0;
+      q.ch.root.rotation.y += (want - q.ch.root.rotation.y) * Math.min(1, dt * 5);
+      q.ch.update(t, dt);
+    });
+    // 기억 구슬·엽전
+    this.orbObjs.forEach((g, id) => { g.position.y = (g.userData.baseY as number) + Math.sin(t * 2 + id.length) * 0.08; g.rotation.y = t; });
+    for (const [id, c] of this.coinObjs) {
+      c.rotation.y = t * 3;
+      c.position.y = 0.45 + Math.sin(t * 3 + c.position.x) * 0.05;
+      if (Math.hypot(c.position.x - root.position.x, c.position.z - root.position.z) < 0.6) {
+        this.burst(c.position, '#ffd76a');
+        this.scene.remove(c);
+        this.coinObjs.delete(id);
+        this.onCoin?.(id);
+      }
+    }
+    // 가장 가까운 상호작용 대상
+    const ghost = this.ghosts[4]?.ch.root.position;
+    const all: Interactable[] = [
+      ...this.queue.map((q, i) => ({ id: q.id, kind: 'soul' as const, label: i === 0 ? '말 걸기 (첫 번째 손님)' : '말 걸기', x: q.ch.root.position.x, z: q.ch.root.position.z, r: 1.05 })),
+      ...[...this.orbObjs].map(([id, g]) => ({ id, kind: 'orb' as const, label: '기억 구슬 줍기', x: g.position.x, z: g.position.z, r: 0.95 })),
+      { id: 'booth', kind: 'booth', label: '창구에 앉기', x: SEAT.x, z: SEAT.z, r: 1.4 },
+      { id: 'yeomra', kind: 'yeomra', label: '염라대왕께 말 걸기', x: -5.5, z: -2.5, r: 1.2 },
+      { id: 'staff', kind: 'staff', label: '깨비에게 말 걸기', x: -5.9, z: -4.3, r: 1.1 },
+      ...(ghost ? [{ id: 'ghost', kind: 'ghost' as const, label: '유령에게 말 걸기', x: ghost.x, z: ghost.z, r: 1.2 }] : []),
+    ];
+    let best: Interactable | null = null, bd = Infinity;
+    for (const it of all) {
+      const d = Math.hypot(it.x - root.position.x, it.z - root.position.z);
+      if (d < it.r && d < bd) { bd = d; best = it; }
+    }
+    this.interactables = all;
+    this.setNearest(best);
+  }
+
+  followShot(): Shot {
+    const base = shotFor('explore', this.aspect());
+    const p = this.player ? this.player.root.position : V(0, 0, 0);
+    this.followTarget.lerp(V(p.x, 0, p.z), 0.12);
+    const f = this.followTarget;
+    const portrait = this.aspect() < 0.8;
+    return { pos: V(f.x * 0.85, portrait ? 5.0 : 4.4, f.z + (portrait ? 4.6 : 4.4)), target: V(f.x, 0.6, f.z - 0.5), fov: base.fov, centerY: base.centerY };
+  }
+
+  /** 이번 프레임에 화면상 이 3D 위치가 어디에 있는지 (말풍선 위치용) */
+  screenPos(id: string): { x: number; y: number } | null {
+    const q = this.queue.find((k) => k.id === id);
+    const obj = q?.ch.root ?? (id === 'player' ? this.player?.root : null);
+    if (!obj) return null;
+    const v = obj.position.clone().add(V(0, 1.45, 0)).project(this.camera);
+    return { x: (v.x * 0.5 + 0.5) * this.container.clientWidth, y: (-v.y * 0.5 + 0.5) * this.container.clientHeight };
+  }
+
   // ───────────────────────── 엔딩용 '나' ─────────────────────────
   showSelf(look: CharacterLook | null) {
     if (this.selfChar) { this.scene.remove(this.selfChar.root); this.selfChar.dispose(); this.selfChar = null; }
@@ -511,13 +764,14 @@ export class World {
 
   // ───────────────────────── 초상화 ─────────────────────────
   /** 캐릭터를 같은 화풍으로 렌더해 카드용 초상화 이미지(dataURL)를 만든다 */
-  portrait(id: string, look: CharacterLook | 'yeomra' | 'staff', seed = 1): string {
+  portrait(id: string, look: CharacterLook | 'yeomra' | 'staff' | 'ghost', seed = 1): string {
     const hit = this.portraitCache.get(id);
     if (hit) return hit;
     try {
       if (!this.portraitR) {
         this.portraitR = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false });
-        this.portraitR.setSize(240, 300, false);
+        this.portraitR.setPixelRatio(1);
+        this.portraitR.setSize(480, 600, false);
         this.portraitR.outputColorSpace = THREE.SRGBColorSpace;
         this.portraitR.toneMapping = THREE.NoToneMapping;
       }
@@ -533,16 +787,17 @@ export class World {
       let ch: Character;
       if (look === 'yeomra') ch = buildYeomra(YEOMRA_LOOK as unknown as CharacterLook);
       else if (look === 'staff') ch = buildDokkaebi();
+      else if (look === 'ghost') ch = buildGhost(2, 1.3);
       else ch = buildHuman(look, seed);
       scene.add(ch.root);
       ch.update(0, 0);
       const head = ch.headWorld();
-      const cam = new THREE.PerspectiveCamera(30, 240 / 300, 0.05, 20);
-      const dist = look === 'staff' ? 1.25 : look === 'yeomra' ? 1.45 : 1.18;
-      cam.position.set(head.x + 0.18, head.y - 0.02, head.z + dist);
-      cam.lookAt(head.x, head.y - (look === 'staff' ? 0.12 : 0.17), head.z);
+      const cam = new THREE.PerspectiveCamera(30, 480 / 600, 0.05, 20);
+      const dist = look === 'staff' ? 1.25 : look === 'yeomra' ? 1.45 : look === 'ghost' ? 1.1 : 1.15;
+      cam.position.set(head.x + 0.16, head.y + 0.02, head.z + dist);
+      cam.lookAt(head.x, head.y - (look === 'staff' ? 0.12 : look === 'ghost' ? 0.02 : 0.13), head.z);
       this.portraitR.render(scene, cam);
-      const url = this.portraitR.domElement.toDataURL('image/jpeg', 0.9);
+      const url = this.portraitR.domElement.toDataURL('image/jpeg', 0.92);
       ch.dispose();
       this.portraitCache.set(id, url);
       return url;
@@ -556,6 +811,10 @@ export class World {
     const dt = Math.min(0.1, this.clock.getDelta());
     const t = this.clock.elapsedTime;
 
+    if (this.shotName === 'explore') {
+      this.updateExplore(t, dt);
+      this.camTo = this.followShot();
+    }
     // 카메라 전환
     if (this.camT < 1) {
       this.camT = Math.min(1, this.camT + dt / 1.3);
@@ -569,7 +828,8 @@ export class World {
     } else {
       // 숨 쉬듯 미세한 카메라 흔들림
       const s = this.camTo;
-      const drift = V(Math.sin(t * 0.21) * 0.04, Math.sin(t * 0.17) * 0.025, 0);
+      const k = this.shotName === 'explore' ? 0.3 : 1;
+      const drift = V(Math.sin(t * 0.21) * 0.04 * k, Math.sin(t * 0.17) * 0.025 * k, 0);
       this.applyCam({ pos: s.pos.clone().add(drift), target: s.target, fov: s.fov, centerY: s.centerY });
     }
     if (this.shake > 0) {
@@ -594,14 +854,14 @@ export class World {
         const k = Math.min(1, st.t / 0.9);
         const e = 1 - Math.pow(1 - k, 3);
         root.position.x = 2.4 * (1 - e);
-        root.position.y = Math.abs(Math.sin(k * Math.PI * 3)) * 0.04 * (1 - k);
+        root.position.y = BOOTH_STEP + Math.abs(Math.sin(k * Math.PI * 3)) * 0.06 * (1 - k);
         root.rotation.y = -0.5 * (1 - e);
         if (k >= 1) st.mode = 'idle';
       } else if (st.mode === 'exit') {
         const k = Math.min(1, st.t / 1.8);
-        if (st.verdict === '천국') { root.position.y = k * k * 3.2; root.rotation.y = k * 0.6; }
-        else if (st.verdict === '지옥') { root.position.y = -k * k * 2.4; root.rotation.z = Math.sin(t * 20) * 0.03 * (1 - k); }
-        else if (st.verdict === '환생') { const s = Math.max(0.001, 1 - k); root.scale.setScalar(s); root.rotation.y = k * Math.PI * 4; root.position.y = k * 0.6; }
+        if (st.verdict === '천국') { root.position.y = BOOTH_STEP + k * k * 3.2; root.rotation.y = k * 0.6; }
+        else if (st.verdict === '지옥') { root.position.y = BOOTH_STEP - k * k * 2.4; root.rotation.z = Math.sin(t * 20) * 0.03 * (1 - k); }
+        else if (st.verdict === '환생') { const s = Math.max(0.001, 1 - k) * 0.7; root.scale.setScalar(s); root.rotation.y = k * Math.PI * 4; root.position.y = BOOTH_STEP + k * 0.6; }
         else { root.position.x = -k * 2.8; root.rotation.y = -0.9; }
       }
       this.soul.update(t, dt);
@@ -644,7 +904,8 @@ export class World {
 let bgTex: THREE.Texture | null = null;
 function portraitBg(): THREE.Texture {
   if (bgTex) return bgTex;
-  const [c, ctx] = canvas(240, 300);
+  const [c, ctx] = canvas(480, 600);
+  ctx.scale(2, 2);
   ctx.drawImage(hanjiTexture('#e9dcc2').image as HTMLCanvasElement, 0, 0, 240, 300);
   const g = ctx.createRadialGradient(120, 110, 20, 120, 150, 200);
   g.addColorStop(0, 'rgba(255,240,220,0.6)');
@@ -659,3 +920,4 @@ function portraitBg(): THREE.Texture {
 }
 
 export const world = new World();
+if (import.meta.env.DEV) (window as unknown as { __world: World }).__world = world;

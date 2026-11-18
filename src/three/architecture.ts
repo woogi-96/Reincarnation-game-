@@ -214,7 +214,7 @@ export function buildGate(): THREE.Group {
 }
 
 /** 저승 접수창구 (플레이어 시점의 창구·책상) */
-export function buildBooth(): { group: THREE.Group; stamp: THREE.Group; bell: THREE.Object3D } {
+export function buildBooth(): { group: THREE.Group; stamp: THREE.Group; bell: THREE.Object3D; upper: THREE.Group } {
   const g = new THREE.Group();
   const wood = woodTexture('#6e4128', 4);
   const woodDark = woodTexture('#4a2a1a', 8);
@@ -224,18 +224,21 @@ export function buildBooth(): { group: THREE.Group; stamp: THREE.Group; bell: TH
   g.add(mesh(new THREE.BoxGeometry(2.55, 0.07, 0.72), toon('#ffffff', { map: woodDark }), { pos: [0, 1.0, counterZ + 0.08], outlineWidth: 0.01 }));
   // 카운터 앞판 문양 (망자 쪽)
   for (let i = -2; i <= 2; i++) g.add(mesh(new THREE.BoxGeometry(0.38, 0.6, 0.02), toon('#5a3420'), { pos: [i * 0.46, 0.5, counterZ - 0.26], noOutline: true }));
+  const upper = new THREE.Group();
+  upper.name = 'boothUpper';
+  g.add(upper);
   // 창구 기둥과 인방
-  for (const s of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(0.16, 2.6, 0.16), toon('#ffffff', { map: woodDark }), { pos: [s * 1.2, 1.3, counterZ + 0.2], outlineWidth: 0.01 }));
-  g.add(mesh(new THREE.BoxGeometry(2.6, 0.2, 0.2), toon('#ffffff', { map: woodDark }), { pos: [0, 2.45, counterZ + 0.2], outlineWidth: 0.01 }));
+  for (const s of [-1, 1]) upper.add(mesh(new THREE.BoxGeometry(0.16, 2.6, 0.16), toon('#ffffff', { map: woodDark }), { pos: [s * 1.2, 1.3, counterZ + 0.2], outlineWidth: 0.01 }));
+  upper.add(mesh(new THREE.BoxGeometry(2.6, 0.2, 0.2), toon('#ffffff', { map: woodDark }), { pos: [0, 2.45, counterZ + 0.2], outlineWidth: 0.01 }));
   const dc = dancheongTexture().clone();
   dc.wrapS = THREE.RepeatWrapping; dc.repeat.set(2, 1); dc.needsUpdate = true;
-  g.add(mesh(new THREE.BoxGeometry(2.6, 0.18, 0.03), toon('#ffffff', { map: dc }), { pos: [0, 2.32, counterZ + 0.31], noOutline: true }));
+  upper.add(mesh(new THREE.BoxGeometry(2.6, 0.18, 0.03), toon('#ffffff', { map: dc }), { pos: [0, 2.32, counterZ + 0.31], noOutline: true }));
   // 작은 처마
   const eave = buildRoof(1.7, 0.5, 0.35, 0.3, 30, 10);
   eave.position.set(0, 2.55, counterZ + 0.25);
-  g.add(eave);
+  upper.add(eave);
   // 접수 현판
-  g.add(mesh(new THREE.BoxGeometry(0.62, 0.26, 0.04), toon('#ffffff', { map: plaqueTexture('接受處', '#2a2238', '#e8c45a') }), { pos: [0, 2.2, counterZ + 0.34], rot: [-0.1, 0, 0] }));
+  upper.add(mesh(new THREE.BoxGeometry(0.62, 0.26, 0.04), toon('#ffffff', { map: plaqueTexture('接受處', '#2a2238', '#e8c45a') }), { pos: [0, 2.2, counterZ + 0.34], rot: [-0.1, 0, 0] }));
 
   // ── 책상 위 소품 (카메라 쪽)
   const topY = 1.035;
@@ -279,7 +282,7 @@ export function buildBooth(): { group: THREE.Group; stamp: THREE.Group; bell: TH
   g.add(bell);
 
   outlineAll(g, 0.006);
-  return { group: g, stamp, bell };
+  return { group: g, stamp, bell, upper };
 }
 
 /** 염라대왕 집무석 (일월오봉도 병풍) */

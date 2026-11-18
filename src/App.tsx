@@ -7,6 +7,8 @@ import { SELF_BASE } from './data/days';
 import { computeEnding } from './engine/ending';
 import { TitleScreen } from './components/TitleScreen';
 import { MemoScreen } from './components/MemoScreen';
+import { StoryScreen } from './components/StoryScreen';
+import { ExploreScreen } from './components/ExploreScreen';
 import { PlayScreen } from './components/PlayScreen';
 import { DayEndScreen } from './components/DayEndScreen';
 import { EndingScreen } from './components/EndingScreen';
@@ -19,12 +21,20 @@ export const useGame = () => useContext(GameCtx);
 
 /** 3D 무대를 게임 상태와 동기화 */
 function useStageSync(s: GameState, ready: boolean) {
+  const prevScreen = useRef<string>('title');
   const soul = currentSoul(s);
   const soulKey = s.screen === 'play' && soul ? `${s.day}-${s.idx}-${soul.id}` : '';
   useEffect(() => {
     if (!ready) return;
-    const shot = s.screen === 'play' ? 'play' : s.screen;
+    const shot = s.screen === 'story' ? (s.story === 'day' && s.day === 0 ? 'title' : s.story === 'epilogue' ? 'dayEnd' : 'memo') : s.screen;
+    if (s.screen === 'explore') {
+      world.ensurePlayer(SELF_BASE.look);
+      // 창구에서 일어나면 창구 옆, 하루를 시작하면 관문 쪽에서
+      if (prevScreen.current === 'play') world.placePlayer(1.9, 1.5, Math.PI);
+      else world.placePlayer(0.2, -7.2, 0);
+    }
     world.setShot(shot);
+    prevScreen.current = s.screen;
     if (s.screen === 'ending') {
       const type = computeEnding(s.correct, s.judged, s.mercy, s.bribes);
       world.setMood(type === 'hell' ? 'hell' : type === 'officer' ? 'gray' : 'dawn');
@@ -34,11 +44,11 @@ function useStageSync(s: GameState, ready: boolean) {
       world.setMood('night');
       world.showSelf(null);
     }
-    if (s.screen === 'memo' || s.screen === 'dayEnd') {
+    if (s.screen === 'memo' || s.screen === 'dayEnd' || s.screen === 'story') {
       world.yeomraExpression(s.screen === 'dayEnd' && s.dayJudged > 0 && s.dayCorrect / s.dayJudged < 0.6 ? 'angry' : 'smile');
       setTimeout(() => world.yeomraTalk(2600), 700);
     }
-    if (s.screen === 'title' || s.screen === 'memo') world.clearSoul();
+    if (s.screen !== 'play') world.clearSoul();
   }, [s.screen, ready]);
 
   useEffect(() => {
@@ -102,7 +112,7 @@ export default function App() {
 
   // 그날 망자 초상화 미리 렌더
   useEffect(() => {
-    if (!ready || s.screen !== 'play') return;
+    if (!ready || (s.screen !== 'play' && s.screen !== 'explore')) return;
     const next: Record<string, string> = {};
     s.daySouls.forEach((soul, i) => {
       const url = world.portrait(soul.id, soul.look, i + s.day * 7);
@@ -114,7 +124,9 @@ export default function App() {
     if (!ready) return;
     const y = world.portrait('__yeomra', 'yeomra');
     const st = world.portrait('__staff', 'staff');
-    setPortraits((p) => ({ ...p, __yeomra: y, __staff: st }));
+    const me = world.portrait('__me', SELF_BASE.look, 3);
+    const gh = world.portrait('__ghost', 'ghost');
+    setPortraits((p) => ({ ...p, __yeomra: y, __staff: st, __me: me, __ghost: gh }));
   }, [ready]);
 
   useTimer(s, dispatch);
@@ -134,7 +146,9 @@ export default function App() {
           {muted ? '🔇' : '🔊'}
         </button>
         {s.screen === 'title' && <Fade k="title"><TitleScreen /></Fade>}
+        {s.screen === 'story' && <Fade k={`story${s.story}${s.day}`}><StoryScreen /></Fade>}
         {s.screen === 'memo' && <Fade k={`memo${s.day}`}><MemoScreen /></Fade>}
+        {s.screen === 'explore' && <Fade k={`explore${s.day}`}><ExploreScreen /></Fade>}
         {s.screen === 'play' && <Fade k={`play${s.day}`}><PlayScreen /></Fade>}
         {s.screen === 'dayEnd' && <Fade k={`end${s.day}`}><DayEndScreen /></Fade>}
         {s.screen === 'ending' && <Fade k="ending" className="slow"><EndingScreen /></Fade>}

@@ -17,7 +17,10 @@ function apiBase(): string {
 
 export function forcedOffline(): boolean {
   try {
-    return new URLSearchParams(location.search).get('offline') === '1' || location.protocol === 'file:';
+    const q = new URLSearchParams(location.search);
+    // 공모전 업로드용 단일 HTML: 서버리스 함수가 없으므로 ?api= 를 주지 않으면 오프라인 질문 모드
+    if (import.meta.env.MODE === 'single' && !q.get('api')) return true;
+    return q.get('offline') === '1' || location.protocol === 'file:';
   } catch {
     return true;
   }

@@ -294,7 +294,10 @@ function buildOutfit(look: CharacterLook, f: Fit, body: THREE.Group) {
 }
 
 // ───────────────────────── 사람 캐릭터 ─────────────────────────
-export function buildHuman(look: CharacterLook, seed = 1): Character {
+/**
+ * chibi = SD 체형(큰 머리·작은 몸). 망자·플레이어는 기본 SD, 염라대왕은 기본 체형.
+ */
+export function buildHuman(look: CharacterLook, seed = 1, chibi = true): Character {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
@@ -462,6 +465,12 @@ export function buildHuman(look: CharacterLook, seed = 1): Character {
   head.add(sweat);
 
   outlineAll(root, 0.0045);
+  if (chibi) {
+    // SD 비율: 몸 전체를 줄이고 머리를 키운다 (목 높이 기준)
+    root.scale.setScalar(0.7);
+    headPivot.scale.setScalar(1.62);
+    headPivot.position.y -= 0.05;
+  }
 
   let suspicion = 0;
   let baseExpr: Expression = 'neutral';
@@ -641,7 +650,7 @@ export function buildDokkaebi(): Character {
 
 // ───────────────────────── 염라대왕 ─────────────────────────
 export function buildYeomra(look: CharacterLook): Character {
-  const ch = buildHuman(look, 7);
+  const ch = buildHuman(look, 7, false);
   // 면류관
   const head = ch.root.getObjectByName('hair')?.parent as THREE.Group;
   const R = 0.112;

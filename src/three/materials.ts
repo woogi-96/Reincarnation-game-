@@ -4,7 +4,7 @@ import * as THREE from 'three';
 let gradientMap: THREE.DataTexture | null = null;
 export function toonGradient(): THREE.DataTexture {
   if (gradientMap) return gradientMap;
-  const steps = [90, 150, 205, 245, 255];
+  const steps = [118, 168, 212, 242, 255];
   const data = new Uint8Array(steps.length * 4);
   steps.forEach((v, i) => data.set([v, v, v, 255], i * 4));
   gradientMap = new THREE.DataTexture(data, steps.length, 1, THREE.RGBAFormat);
@@ -39,8 +39,23 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
     opacity: opts.opacity ?? 1,
     side: opts.side ?? THREE.FrontSide,
   });
+  addRim(m);
   if (key) toonCache.set(key, m);
   return m;
+}
+
+/** 림 라이트 — 가장자리가 은은하게 빛나는 3D 일러스트 질감 (배경 유령과 같은 느낌) */
+export function addRim(m: THREE.MeshToonMaterial, strength = 0.32) {
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `float rimF = pow(1.0 - clamp(abs(dot(normalize(normal), vec3(0.0, 0.0, 1.0))), 0.0, 1.0), 2.6);
+       outgoingLight += vec3(0.62, 0.52, 0.86) * rimF * ${strength.toFixed(2)};
+       outgoingLight = mix(outgoingLight, outgoingLight * vec3(1.03, 1.0, 1.04) + 0.025, 0.6);
+       #include <opaque_fragment>`,
+    );
+  };
+  m.customProgramCacheKey = () => 'rim' + strength;
 }
 
 /** 먹선(외곽선) — 뒷면을 법선 방향으로 부풀리는 inverted hull */

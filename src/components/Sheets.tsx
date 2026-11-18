@@ -129,11 +129,12 @@ export function InterrogateSheet() {
   );
 }
 
-export function RulesSheet() {
+export function RulesSheet({ onClose }: { onClose?: () => void } = {}) {
   const { s, dispatch } = useGame();
+  const close = onClose ?? (() => dispatch({ type: 'CLOSE_SHEET' }));
   const rules = DAYS.slice(0, s.day + 1).flatMap((d, di) => d.rules.map((r) => ({ r, isNew: di === s.day, label: d.label })));
   return (
-    <Sheet onClose={() => dispatch({ type: 'CLOSE_SHEET' })} title={<b className="rules-title">📜 저승 심판 규칙서</b>}>
+    <Sheet onClose={close} title={<b className="rules-title">📜 저승 심판 규칙서</b>}>
       <div className="rules-body">
         <ol className="rules-list">
           {rules.map(({ r, isNew, label }) => (
@@ -153,7 +154,7 @@ export function RulesSheet() {
           </div>
           {s.day >= 2 && <p className="small">붉은 얼룩 카드는 질문으로 진짜 기록을 확인하세요.</p>}
         </div>
-        <p className="small muted">규칙서를 보는 동안 타이머가 멈춥니다.</p>
+        <p className="small muted">창구에서 규칙서를 보는 동안 타이머가 멈춥니다.</p>
       </div>
     </Sheet>
   );

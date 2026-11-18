@@ -156,7 +156,7 @@ function ResultBox() {
   }, []);
   let title = '', cls = '';
   if (soul.self) { title = r.chosen === 'timeout' ? '도장을 찍지 못했다' : `스스로에게 ${r.chosen}`; cls = 'self'; }
-  else if (r.outcome === 'correct') { title = '정확한 판정!'; cls = 'ok'; }
+  else if (r.outcome === 'correct') { title = r.perfect ? '명판결!' : '정확한 판정!'; cls = 'ok'; }
   else if (r.outcome === 'mercy') { title = '사정을 봐줬다'; cls = 'mercy'; }
   else if (r.outcome === 'timeout') { title = '시간 초과'; cls = 'bad'; }
   else { title = '오판…'; cls = 'bad'; }
@@ -164,7 +164,7 @@ function ResultBox() {
     <div className={`result ${cls}`}>
       <div className="result-main">
         <b>{title}</b>
-        {!soul.self && r.coinDelta > 0 && <span className="plus">+{r.coinDelta}냥</span>}
+        {!soul.self && r.coinDelta > 0 && <span className="plus">+{r.coinDelta}냥{r.perfect ? ' (보너스 +50)' : ''}</span>}
       </div>
       <div className="result-detail">
         {soul.self && <>당신의 판정이 기록되었다. 염라대왕이 조용히 장부를 덮는다.</>}
@@ -174,32 +174,93 @@ function ResultBox() {
         {!soul.self && r.outcome === 'wrong' && (
           <>
             정답은 <b>{r.answer}</b> ({r.reason})
-            {r.missedStain && <div className="hint">얼룩 카드였다. 질문으로 진짜 기록을 확인했어야 했다.</div>}
+            {r.missedStain && <div className="hint">얼룩 카드였다. 질문하거나 마당의 붉은 기억 구슬로 진짜 기록을 확인했어야 했다.</div>}
           </>
         )}
       </div>
-      <Btn kind="wood" className="btn-next" onClick={() => { sfx.page(); dispatch({ type: 'NEXT' }); }}>
-        {soul.self ? '마지막 장부를 덮는다 →' : isLast ? '오늘 업무 마감 →' : '다음 망자 →'}
-      </Btn>
+      {soul.self || isLast ? (
+        <Btn kind="wood" className="btn-next" onClick={() => { sfx.page(); dispatch({ type: 'NEXT' }); }}>
+          {soul.self ? '마지막 장부를 덮는다 →' : '오늘 업무 마감 →'}
+        </Btn>
+      ) : (
+        <div className="result-actions">
+          <Btn kind="ghost" className="btn-yard" onClick={() => { sfx.page(); dispatch({ type: 'NEXT_EXPLORE' }); }}>
+            마당 둘러보기
+          </Btn>
+          <Btn kind="wood" className="btn-next" onClick={() => { sfx.page(); dispatch({ type: 'NEXT' }); }}>
+            다음 손님 →
+          </Btn>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 도장 타이밍 — 줄어드는 원이 인장 테두리와 겹칠 때 탭하면 명판결 */
+const STAMP_T = 1100;
+const PERFECT_AT = 0.78;
+function StampTiming({ verdict, onDone }: { verdict: Verdict; onDone: (perfect: boolean) => void }) {
+  const t0 = useRef(performance.now());
+  const done = useRef(false);
+  const finish = (perfect: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(perfect);
+  };
+  useEffect(() => {
+    const id = setTimeout(() => finish(false), STAMP_T);
+    return () => clearTimeout(id);
+  }, []);
+  const meta = VERDICT_META[verdict];
+  return (
+    <div
+      className="stamp-timing"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        const k = (performance.now() - t0.current) / STAMP_T;
+        finish(Math.abs(k - PERFECT_AT) < 0.1);
+      }}
+    >
+      <div className="st-target" style={{ borderColor: meta.color }}>
+        <span style={{ color: meta.color }}>{meta.hanja}</span>
+      </div>
+      <div className="st-ring" style={{ borderColor: meta.color, animationDuration: `${STAMP_T}ms` }} />
+      <p>원이 인장에 겹칠 때 탭!</p>
     </div>
   );
 }
 
 function VerdictBar() {
   const { s, dispatch } = useGame();
-  const judgeIt = (v: Verdict) => {
-    sfx.stamp();
-    dispatch({ type: 'JUDGE', verdict: v });
+  const [pending, setPending] = useState<Verdict | null>(null);
+  const start = (v: Verdict) => {
+    if (pending) return;
+    sfx.click();
+    dispatch({ type: 'HOLD', on: true });
+    setPending(v);
   };
   return (
-    <div className="verdicts">
-      {(['천국', '환생', '지옥'] as Verdict[]).map((v) => (
-        <Btn key={v} kind={VERDICT_META[v].kind} disabled={s.locked} onClick={() => judgeIt(v)} aria-label={`${v} 판정`}>
-          <small>{VERDICT_META[v].hanja}</small>
-          {v}
-        </Btn>
-      ))}
-    </div>
+    <>
+      <div className="verdicts">
+        {(['천국', '환생', '지옥'] as Verdict[]).map((v) => (
+          <Btn key={v} kind={VERDICT_META[v].kind} disabled={s.locked || !!pending} onClick={() => start(v)} aria-label={`${v} 판정`}>
+            <small>{VERDICT_META[v].hanja}</small>
+            {v}
+          </Btn>
+        ))}
+      </div>
+      {pending && (
+        <StampTiming
+          verdict={pending}
+          onDone={(perfect) => {
+            sfx.stamp();
+            dispatch({ type: 'HOLD', on: false });
+            dispatch({ type: 'JUDGE', verdict: pending, perfect });
+            setPending(null);
+          }}
+        />
+      )}
+    </>
   );
 }
 

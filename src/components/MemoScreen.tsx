@@ -47,7 +47,7 @@ export function MemoScreen() {
           dispatch({ type: 'BEGIN_DAY' });
         }}
       >
-        업무 시작
+        마당으로 출근 →
       </Btn>
     </div>
   );
