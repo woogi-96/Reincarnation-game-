@@ -788,3 +788,6 @@ input { font-family: inherit; user-select: text; -webkit-user-select: text; }
 .dlg-layer.top .dlg-skip { top: auto; bottom: calc(160px + var(--safe-b)); left: 50%; transform: translateX(-50%); }
 .hanji.tut-focus { outline: none; filter: drop-shadow(0 0 3px #ffd76a) drop-shadow(0 0 12px rgba(255, 215, 106, 0.9)); animation: tutGlow 1s ease-in-out infinite; }
 @keyframes tutGlow { 50% { filter: drop-shadow(0 0 5px #fff3c0) drop-shadow(0 0 20px rgba(255, 215, 106, 1)); } }
+.deco-coach { position: relative; z-index: 3; display: flex; gap: 10px; align-items: center; margin: 8px 10px 0; padding: 10px 12px; border-radius: 12px; background: linear-gradient(180deg, #f6ecd4, #e2cfa4); border: 2px solid #b8923e; box-shadow: 0 4px 0 rgba(90, 60, 30, 0.4), 0 10px 20px rgba(0, 0, 0, 0.4); animation: pop 0.3s ease both; }
+.deco-coach p { margin: 0; flex: 1; font-size: 13.5px; line-height: 1.5; font-family: var(--font-title); font-weight: 700; color: var(--ink); word-break: keep-all; }
+.coach-step { flex: none; font-size: 12px; font-weight: 800; color: #fff; background: #8e2f26; border-radius: 999px; padding: 2px 8px; }

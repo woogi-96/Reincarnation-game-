@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useGame } from '../App';
 import { DAYS } from '../data/days';
-import { LOBBY, NPC_TALK, ORBS, ORB_COLOR, COINS, type Line } from '../data/story';
+import { JEO_INTRO, LOBBY, NPC_TALK, ORBS, ORB_COLOR, COINS, SHOP_INTRO, type Line } from '../data/story';
 import { EVIDENCE, LIVING, MAP_NAME, MERCHANT_LINES, type MapId } from '../data/world';
 import { world, type Interactable } from '../three/world';
 import { sfx } from '../audio/sfx';
@@ -136,6 +136,34 @@ export function ExploreScreen() {
     }, 380);
   };
 
+  // 첫 방문 안내: 저승 마당(염라대왕·깨비 앞으로) / 구름당(할멈 앞으로)
+  const guiding = useRef(false);
+  useEffect(() => {
+    const key = s.map === 'jeoseung' ? 'jeo' : s.map === 'shop' ? 'shop' : null;
+    if (!key || s.seenGuides.includes(key) || guiding.current || !s.seenForms) return;
+    const id = setInterval(() => {
+      if (world.transition || dlg || panel !== 'none') return;
+      clearInterval(id);
+      guiding.current = true;
+      const [x, z, h] = key === 'jeo' ? [-5.4, -1.3, -Math.PI / 2 - 0.35] : [0.9, -0.9, Math.PI + 0.3];
+      world.autoWalk(x, z, h, () => {
+        // 대화하는 동안은 상대와 나를 함께 담는 연출 카메라
+        if (key === 'jeo') world.setCine([-3.2, 2.1, -2.6], [-7.0, 1.55, -2.2]);
+        else world.setCine([-1.9, 1.9, 1.4], [0.2, 1.25, -2.4]);
+        setDlg({
+          lines: key === 'jeo' ? JEO_INTRO : SHOP_INTRO,
+          after: () => {
+            world.setCine(null);
+            guiding.current = false;
+            dispatch({ type: 'SEEN_GUIDE', key });
+            if (key === 'shop') dispatch({ type: 'GIFT_ITEM', item: 'redlantern', text: '환영 선물: 붉은 전통 등불을 받았다! 공정당에서 꾸미기를 연습해 보자.' });
+          },
+        });
+      });
+    }, 300);
+    return () => clearInterval(id);
+  }, [s.map, s.seenGuides.length, s.seenForms]);
+
   const interact = () => {
     if (!near || dlg || panel !== 'none') return;
     sfx.click();
@@ -264,7 +292,7 @@ export function ExploreScreen() {
 
   let objective = '';
   if (remaining.length === 0) objective = '오늘 손님을 모두 심판했다. 상점·꾸미기 후 염라대왕께 보고하자.';
-  else if (s.map === 'iseung') objective = evLeft.length > 0 ? `이승 조사: 망자들의 흔적을 찾자 (남은 단서 ${evLeft.length}개)` : '조사 완료! 골목 끝 보라색 문으로 저승에 돌아가자.';
+  else if (s.map === 'iseung') objective = evLeft.length > 0 ? `이승 조사: 망자들의 흔적을 찾자 (남은 단서 ${evLeft.length}개)` : '조사 완료! 마을 서쪽 끝 저승 관문으로 돌아가자.';
   else if (s.map === 'jeoseung') objective = day.self && orbs.length > 0 ? `흩어진 내 기억을 찾자 (남은 구슬 ${orbs.length}개)` : evLeft.length > 0 ? `관문으로 이승에 내려가 조사하거나, 공정당(재판장)에서 심판하자 · 손님 ${remaining.length}명` : `공정당(재판장) 판결석에서 심판하자 · 남은 손님 ${remaining.length}명`;
   else if (s.map === 'heaven' || s.map === 'reborn' || s.map === 'hell') {
     const here = Object.values(s.verdicts).filter((v) => placeOf(v.verdict) === s.map).length;
@@ -274,6 +302,11 @@ export function ExploreScreen() {
   else if (s.map === 'office') objective = '관청 본관: 기록 보관소·심문실·증거 조사실에서 재판을 준비하자. 휴게실에서 쉬면 다음 재판 시간이 늘어난다.';
   else if (s.map === 'court') objective = `판결석에 앉아 심판을 시작하자 · 남은 손님 ${remaining.length}명`;
   else objective = '구름으로 재판장을 꾸밀 물건을 사 보자.';
+
+  // 구름당 선물 후 꾸미기 연습 안내
+  if (s.seenGuides.includes('shop') && !s.seenGuides.includes('deco') && ['shop', 'jeoseung', 'court'].includes(s.map)) {
+    objective = s.map === 'court' ? '연습: 왼쪽 앞 "재판장 꾸미기" 자리에서 선물받은 등불을 놓아 보자' : '연습: 공정당(마당 왼쪽 안쪽)에 가서 선물받은 등불로 재판장을 꾸며 보자';
+  }
 
   if (panel === 'decorate') return <DecorateMode onClose={() => setPanel('none')} />;
 

@@ -3,7 +3,7 @@ import { useGame } from '../App';
 import { SETS, SHOP } from '../data/world';
 import { world } from '../three/world';
 import { sfx } from '../audio/sfx';
-import { Btn } from './common';
+import { Btn, Portrait } from './common';
 
 type Mode = { kind: 'idle' } | { kind: 'placing'; itemId: string } | { kind: 'moving'; uid: string; itemId: string };
 
@@ -11,7 +11,9 @@ const snap = (v: number) => Math.round(v * 4) / 4;
 
 /** 재판장 꾸미기 — 드래그(마우스·터치)로 위치, 회전, 놓기, 회수. 배치는 저장된다. */
 export function DecorateMode({ onClose }: { onClose: () => void }) {
-  const { s, dispatch } = useGame();
+  const { s, dispatch, portraits } = useGame();
+  const practice = !s.seenGuides.includes('deco');
+  const [placedOnce, setPlacedOnce] = useState(false);
   const [mode, setMode] = useState<Mode>({ kind: 'idle' });
   const [pos, setPos] = useState({ x: 0, z: -2.6 });
   const [rot, setRot] = useState(0);
@@ -39,6 +41,7 @@ export function DecorateMode({ onClose }: { onClose: () => void }) {
     const uid = mode.kind === 'moving' ? mode.uid : `${item.id}-${Date.now().toString(36)}`;
     dispatch({ type: 'PLACE', placement: { uid, itemId: item.id, x: pos.x, z: pos.z, rot, r: item.radius } });
     setMode({ kind: 'idle' });
+    setPlacedOnce(true);
   };
   const recall = () => {
     if (mode.kind !== 'moving') return;
@@ -85,8 +88,21 @@ export function DecorateMode({ onClose }: { onClose: () => void }) {
           <b>재판장 꾸미기</b>
           <small>{mode.kind === 'idle' ? '아래에서 물건을 고르거나, 놓인 물건을 눌러 옮기세요.' : '드래그해서 옮기고 ‘놓기’를 누르세요. (PC: R 회전 · Enter 놓기 · Del 회수)'}</small>
         </div>
-        <Btn kind="seal" className="deco-done" onClick={onClose}>완료</Btn>
+        <Btn kind="seal" className="deco-done" onClick={() => { if (practice && placedOnce) dispatch({ type: 'SEEN_GUIDE', key: 'deco' }); onClose(); }}>완료</Btn>
       </div>
+      {practice && (
+        <div className="deco-coach">
+          <Portrait src={portraits.__merchant} name="할" size={40} className="round" />
+          <p>
+            {placedOnce
+              ? '③ 잘했네! 놓은 물건을 누르면 다시 옮기거나 "회수"로 가방에 넣을 수 있어. 다 됐으면 "완료"를 누르게.'
+              : mode.kind === 'idle'
+                ? '① 아래 가방에서 선물받은 "붉은 전통 등불"을 눌러 고르게.'
+                : '② 바닥을 끌어 원하는 곳으로 옮기고, "회전"으로 방향을 바꿔 보게. 초록 원일 때 "놓기"!'}
+          </p>
+          <span className="coach-step">{placedOnce ? 3 : mode.kind === 'idle' ? 1 : 2}/3</span>
+        </div>
+      )}
       <div className="deco-sets">
         {Object.entries(SETS).map(([k, set]) => {
           const n = set.need.filter((id) => placedIds.has(id)).length;

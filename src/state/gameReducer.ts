@@ -106,6 +106,7 @@ export type Action =
   | { type: 'REST' }
   | { type: 'SEEN_FORMS' }
   | { type: 'SEEN_GUIDE'; key: string }
+  | { type: 'GIFT_ITEM'; item: string; text: string }
   | { type: 'REPORT' }
   | { type: 'INTERVIEW'; soulId: string; reveal: boolean }
   | { type: 'NEXT' }
@@ -302,6 +303,8 @@ function reduce(s: GameState, a: Action): GameState {
     }
     case 'SEEN_GUIDE':
       return s.seenGuides.includes(a.key) ? s : { ...s, seenGuides: [...s.seenGuides, a.key] };
+    case 'GIFT_ITEM':
+      return { ...s, inventory: { ...s.inventory, [a.item]: (s.inventory[a.item] ?? 0) + 1 }, toast: { text: a.text, id: Date.now() } };
     case 'SEEN_FORMS':
       return { ...s, seenForms: true };
     case 'REST':

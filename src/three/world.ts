@@ -667,7 +667,7 @@ export class World {
   }
 
   // ───── 마법 관문 변신 연출 ─────
-  transition: { t: 0 | number; fromK: number; toK: number; to: MapKey; spawn: [number, number, number]; gate: THREE.Object3D | null; switched: boolean; done: () => void; fx: THREE.Group } | null = null;
+  transition: { t: 0 | number; fromK: number; toK: number; to: MapKey; spawn: [number, number, number]; gate: THREE.Object3D | null; switched: boolean; done: () => void; fx: THREE.Group; gatePos: THREE.Vector3; startPos: THREE.Vector3 } | null = null;
 
   /** 이승 ↔ 저승 관문: 문이 열리고 문양·입자·꽃잎·구름이 감싸며 사람 ↔ 귀신으로 변신 */
   portalSequence(portalId: string, done: () => void) {
@@ -708,7 +708,9 @@ export class World {
     light.position.y = 1.2;
     fx.add(light);
     this.playerRoot.add(fx);
-    this.transition = { t: 0, fromK: this.ghostK, toK: toGhost ? 1 : 0, to: pt.to, spawn: pt.spawn, gate, switched: false, done, fx };
+    const o0 = ORIGIN[this.mapId];
+    const gatePos = gate ? gate.getWorldPosition(new THREE.Vector3()) : V(pt.x + o0.x, 0, pt.z + o0.z);
+    this.transition = { t: 0, fromK: this.ghostK, toK: toGhost ? 1 : 0, to: pt.to, spawn: pt.spawn, gate, switched: false, done, fx, gatePos, startPos: this.playerRoot.position.clone() };
     // 관문 쪽으로 몸을 돌림
     const o = ORIGIN[this.mapId];
     this.playerHeading = Math.atan2(pt.x + o.x - this.playerRoot.position.x, pt.z + o.z - this.playerRoot.position.z);
@@ -760,6 +762,16 @@ export class World {
     // 변신 (사람 ↔ 귀신)
     const mk = THREE.MathUtils.smoothstep(t, 0.5, T1 - 0.2);
     this.setForm(tr.fromK + (tr.toK - tr.fromK) * mk);
+    // 문 안으로 걸어 들어간다 (문이 열린 뒤)
+    if (!tr.switched) {
+      const wk = THREE.MathUtils.smoothstep(t, 0.7, T1 - 0.1);
+      const dest = tr.gatePos.clone().lerp(tr.startPos, 0.08);
+      this.playerRoot.position.x = THREE.MathUtils.lerp(tr.startPos.x, dest.x, wk);
+      this.playerRoot.position.z = THREE.MathUtils.lerp(tr.startPos.z, dest.z, wk);
+      this.walkPhase += dt * 9 * (wk > 0 && wk < 1 ? 1 : 0);
+      const form = this.ghostK > 0.5 ? this.ghostForm : this.human;
+      form?.setMotion?.(wk > 0 && wk < 1 ? 'walk' : 'idle', this.walkPhase, 0.8);
+    }
     this.playerRoot.position.y = Math.sin(Math.min(1, t / T1) * Math.PI) * 0.25;
     this.camDist += (3.2 - this.camDist) * Math.min(1, dt * 1.5);
     // 섬광 후 맵 전환
@@ -922,7 +934,7 @@ export class World {
       this.scene.add(this.promptTag);
     }
     const tag = this.promptTag;
-    tag.visible = !!it && !this.inputLocked && this.shotName === 'explore';
+    tag.visible = !!it && !this.inputLocked && !this.cine && this.shotName === 'explore';
     if (!it) return;
     const key = it.kind + it.label;
     if (key !== this.promptKey) {
@@ -990,6 +1002,36 @@ export class World {
     const pl = this.player;
     if (!pl) return;
     const root = pl.root;
+    if (this.auto) {
+      const a = this.auto;
+      const dx = a.x - root.position.x, dz = a.z - root.position.z, d = Math.hypot(dx, dz);
+      if (d < 0.12) {
+        this.playerHeading += Math.atan2(Math.sin(a.heading - this.playerHeading), Math.cos(a.heading - this.playerHeading)) * Math.min(1, dt * 6);
+        if (Math.abs(Math.atan2(Math.sin(a.heading - this.playerHeading), Math.cos(a.heading - this.playerHeading))) < 0.05) {
+          this.camYaw = a.heading + Math.PI;
+          this.auto = null;
+          this.inputLocked = false;
+          a.done();
+        }
+      } else {
+        const sp = Math.min(d, 2.3 * dt);
+        root.position.x += (dx / d) * sp; root.position.z += (dz / d) * sp;
+        const want = Math.atan2(dx, dz);
+        this.playerHeading += Math.atan2(Math.sin(want - this.playerHeading), Math.cos(want - this.playerHeading)) * Math.min(1, dt * 8);
+        this.walkPhase += dt * 10;
+        // 카메라는 캐릭터 뒤에서 따라감
+        let dy = this.playerHeading + Math.PI - this.camYaw;
+        dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        this.camYaw += dy * Math.min(1, dt * 2.5);
+      }
+      root.rotation.y = this.playerHeading;
+      const ghostA = this.ghostK > 0.5;
+      root.position.y = ghostA ? 0.14 + Math.sin(t * 2.2) * 0.05 : 0;
+      (ghostA ? this.ghostForm : this.human)?.setMotion?.(d < 0.12 ? (ghostA ? 'float' : 'idle') : ghostA ? 'float' : 'walk', this.walkPhase, 1);
+      pl.update(t, dt);
+      this.updatePrompt(null, t);
+      return;
+    }
     const { x, y } = this.inputLocked ? { x: 0, y: 0 } : this.moveInput;
     const mag = Math.hypot(x, y);
     const moving = mag > 0.08;
@@ -1028,7 +1070,7 @@ export class World {
     root.rotation.z = moving && !airborne ? Math.sin(this.walkPhase) * (run ? 0.04 : 0.025) : 0;
     const form = ghost ? this.ghostForm : this.human;
     const motion = airborne ? 'jump' : ghost ? (moving ? (run ? 'run' : 'float') : 'float') : moving ? (run ? 'run' : 'walk') : 'idle';
-    form?.setMotion?.(motion, this.walkPhase, ghost && moving ? 0.6 : 1);
+    if (!this.transition) form?.setMotion?.(motion, this.walkPhase, ghost && moving ? 0.6 : 1);
     pl.update(t, dt);
 
     this.livingChars.forEach((c) => {
@@ -1106,6 +1148,12 @@ export class World {
       if (d < it.r && d < bd) { bd = d; best = it; }
     }
     this.interactables = all;
+    if (best?.kind === 'portal' && t - this.lastDrag > 1.2 && !this.transition) {
+      const want = Math.atan2(root.position.x - best.x, root.position.z - best.z);
+      let dy = want - this.camYaw;
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      this.camYaw += dy * Math.min(1, dt * 2.2);
+    }
     this.setNearest(best);
     this.updatePrompt(best, t);
   }
@@ -1426,8 +1474,36 @@ export class World {
     this.portraitR.toneMapping = THREE.NoToneMapping;
   }
 
+  /** 자동 이동 (안내 연출) */
+  auto: { x: number; z: number; heading: number; done: () => void } | null = null;
+  autoWalk(x: number, z: number, heading: number, done: () => void) {
+    const o = ORIGIN[this.mapId];
+    this.auto = { x: x + o.x, z: z + o.z, heading, done };
+    this.inputLocked = true;
+    this.moveInput = { x: 0, y: 0 };
+  }
+
+  /** 안내 대화용 연출 카메라 (맵 원점 기준 좌표) */
+  cine: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
+  setCine(pos: [number, number, number] | null, target?: [number, number, number]) {
+    if (!pos || !target) { this.cine = null; return; }
+    const o = ORIGIN[this.mapId];
+    this.cine = { pos: V(...pos).add(o), target: V(...target).add(o) };
+  }
+
   followShot(): Shot {
     const base = shotFor('explore', this.aspect());
+    if (this.cine) return { pos: this.cine.pos.clone(), target: this.cine.target.clone(), fov: base.fov, centerY: 0.42 };
+    const tr = this.transition;
+    if (tr && !tr.switched) {
+      // 연출 카메라: 캐릭터 뒤에서 관문을 정면으로 — 문 안으로 걸어 들어가는 모습
+      const p = this.playerRoot.position;
+      const away = V(tr.startPos.x - tr.gatePos.x, 0, tr.startPos.z - tr.gatePos.z).normalize();
+      const k = Math.min(1, tr.t / 2.1);
+      const pos = V(p.x, 0, p.z).add(away.clone().multiplyScalar(3.6 + k * 0.8)).add(V(0, 1.75 + k * 0.3, 0));
+      const target = tr.gatePos.clone().add(V(0, 1.6, 0));
+      return { pos, target, fov: base.fov, centerY: 0.5 };
+    }
     const p = this.player ? this.playerRoot.position : V(0, 0, 0);
     // 걸음 흔들림·부유는 카메라에 전달하지 않는다 (점프만 일부 반영)
     this.followTarget.lerp(V(p.x, this.jumpY * 0.4, p.z), 0.12);
