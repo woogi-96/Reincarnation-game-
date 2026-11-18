@@ -332,7 +332,7 @@ export function ExploreScreen() {
         </small>
       </div>
       <CameraLayer />
-      <div className="cam-hint">드래그: 시점 회전 · 휠/핀치: 줌{s.timeBuff ? ` · 다음 재판 +${s.timeBuff}초` : ''}</div>
+      <div className="cam-hint">좌우: 방향 전환 · 드래그: 둘러보기 · 휠/핀치: 줌{s.timeBuff ? ` · 다음 재판 +${s.timeBuff}초` : ''}</div>
       <div className="explore-controls">
         <Joystick />
         <div className="explore-right">

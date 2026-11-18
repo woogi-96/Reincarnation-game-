@@ -823,6 +823,7 @@ export class World {
     this.playerHeading = heading;
     this.playerRoot.rotation.y = heading;
     this.camYaw = heading + Math.PI;
+    this.camYawOffset = 0;
     this.followTarget.copy(this.playerRoot.position);
     this.camDistCur = this.camDist;
   }
@@ -837,8 +838,9 @@ export class World {
     this.vy = this.ghostK > 0.5 ? 4.6 : 5.4;
   }
   /** 카메라 회전 (드래그) · 줌 (휠/핀치) */
+  camYawOffset = 0;
   orbit(dx: number, dy: number) {
-    this.camYaw -= dx * 0.0065;
+    this.camYawOffset = THREE.MathUtils.clamp(this.camYawOffset - dx * 0.0065, -Math.PI, Math.PI);
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.0045, 0.08, 1.25);
     this.lastDrag = this.clock.elapsedTime;
   }
@@ -1036,27 +1038,18 @@ export class World {
     const mag = Math.hypot(x, y);
     const moving = mag > 0.08;
     const run = moving && (this.runHeld || mag > 0.92);
-    // 카메라 기준 이동 (앞 = 카메라가 보는 방향)
-    const fx = -Math.sin(this.camYaw), fz = -Math.cos(this.camYaw);
-    const rx = Math.cos(this.camYaw), rz = -Math.sin(this.camYaw);
+    // 캐릭터 기준 이동: 위/아래 = 앞뒤, 좌/우 = 방향 돌리기 (카메라는 항상 등 뒤)
     if (moving) {
-      const speed = (run ? 4.8 : 2.5) * Math.min(1, mag * 1.2);
-      const mvx = (rx * x + fx * y) * speed * dt, mvz = (rz * x + fz * y) * speed * dt;
-      const next = root.position.clone().add(V(mvx, 0, mvz));
-      this.collide(next);
-      root.position.x = next.x; root.position.z = next.z;
-      const want = Math.atan2(mvx, mvz);
-      let d = want - this.playerHeading;
-      d = Math.atan2(Math.sin(d), Math.cos(d));
-      this.playerHeading += d * Math.min(1, dt * 12);
-      this.walkPhase += dt * (run ? 15 : 10);
-      // 앞으로 걸을 때만, 그리고 한동안 카메라를 안 돌렸을 때만 아주 천천히 뒤로 돌아감
-      // (옆걸음까지 따라 돌면 '앞' 방향이 계속 바뀌어 빙글빙글 도는 어지러움이 생긴다)
-      if (t - this.lastDrag > 2.5 && y > 0.5 && Math.abs(x) < 0.3) {
-        let dy = this.playerHeading + Math.PI - this.camYaw;
-        dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-        this.camYaw += dy * Math.min(1, dt * 0.6);
-      }
+      const turn = (run ? 1.9 : 2.4) * x * dt;
+      this.playerHeading -= turn;
+      const fwd = y >= 0 ? y : y * 0.6;
+      if (Math.abs(fwd) > 0.05) {
+        const speed = (run && y > 0 ? 4.8 : 2.5) * Math.min(1, Math.abs(fwd) * 1.2) * Math.sign(fwd);
+        const next = root.position.clone().add(V(Math.sin(this.playerHeading) * speed * dt, 0, Math.cos(this.playerHeading) * speed * dt));
+        this.collide(next);
+        root.position.x = next.x; root.position.z = next.z;
+        this.walkPhase += dt * (run ? 15 : 10);
+      } else this.walkPhase += dt * 6; // 제자리에서 돌 때 발걸음
     } else this.walkPhase += dt * 2;
     // 점프 · 중력
     this.vy -= 14 * dt;
@@ -1067,6 +1060,14 @@ export class World {
     const hover = ghost ? 0.14 + Math.sin(t * 2.2) * 0.05 : 0;
     if (!this.transition) root.position.y = this.jumpY + hover + (!ghost && moving && !airborne ? Math.abs(Math.sin(this.walkPhase)) * (run ? 0.06 : 0.03) : 0);
     root.rotation.y = this.playerHeading;
+    // 카메라: 항상 캐릭터 등 뒤. 드래그로 둘러본 시점은 손을 떼면 천천히 제자리로
+    if (t - this.lastDrag > 0.7) this.camYawOffset *= Math.max(0, 1 - dt * 2.5);
+    {
+      const want = this.playerHeading + Math.PI + this.camYawOffset;
+      let dyaw = want - this.camYaw;
+      dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+      this.camYaw += dyaw * Math.min(1, dt * 7);
+    }
     root.rotation.z = moving && !airborne ? Math.sin(this.walkPhase) * (run ? 0.04 : 0.025) : 0;
     const form = ghost ? this.ghostForm : this.human;
     const motion = airborne ? 'jump' : ghost ? (moving ? (run ? 'run' : 'float') : 'float') : moving ? (run ? 'run' : 'walk') : 'idle';
@@ -1148,12 +1149,6 @@ export class World {
       if (d < it.r && d < bd) { bd = d; best = it; }
     }
     this.interactables = all;
-    if (best?.kind === 'portal' && t - this.lastDrag > 1.2 && !this.transition) {
-      const want = Math.atan2(root.position.x - best.x, root.position.z - best.z);
-      let dy = want - this.camYaw;
-      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-      this.camYaw += dy * Math.min(1, dt * 2.2);
-    }
     this.setNearest(best);
     this.updatePrompt(best, t);
   }
