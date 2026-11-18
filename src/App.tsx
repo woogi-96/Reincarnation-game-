@@ -147,7 +147,7 @@ export default function App() {
   useEffect(() => {
     const id = setTimeout(() => saveGame(s), 400);
     return () => clearTimeout(id);
-  }, [s.screen, s.map, s.day, s.idx, s.coins, s.evidence.length, s.inventory, s.placements, s.orbsTaken.length]);
+  }, [s]); // 재판 중(play)에는 saveGame 이 저장하지 않는다
 
   // 배경음악: 화면·맵에 따라 (첫 터치 이후 재생 — 브라우저 자동재생 정책)
   useEffect(() => {

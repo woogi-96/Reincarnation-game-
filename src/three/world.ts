@@ -550,9 +550,9 @@ export class World {
   soulExpression(e: Expression) { this.soul?.setExpression(e); }
   soulSuspicion(s: number) { this.soul?.setSuspicion(s); }
   soulTalk(ms?: number) { this.soul?.talk(ms); }
-  yeomraTalk(ms?: number) { this.yeomra.talk(ms); this.staff.talk(ms); }
+  yeomraTalk(ms?: number) { this.yeomra?.talk(ms); this.staff?.talk(ms); }
   queueTalk(id: string, ms?: number) { this.queue.find((q) => q.id === id)?.ch.talk(ms); }
-  yeomraExpression(e: Expression) { this.yeomra.setExpression(e); }
+  yeomraExpression(e: Expression) { this.yeomra?.setExpression(e); }
 
   dismissSoul(v: Verdict | 'timeout') {
     if (!this.soul) return;
@@ -840,8 +840,8 @@ export class World {
   /** 카메라 회전 (드래그) · 줌 (휠/핀치) */
   camYawOffset = 0;
   orbit(dx: number, dy: number) {
-    this.camYawOffset = THREE.MathUtils.clamp(this.camYawOffset - dx * 0.0065, -Math.PI, Math.PI);
-    this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.0045, 0.08, 1.25);
+    this.camYawOffset = THREE.MathUtils.clamp(this.camYawOffset - dx * 0.0065, -1.2, 1.2); // 뒷모습이 보이는 범위까지만
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.0045, 0.18, 0.85);
     this.lastDrag = this.clock.elapsedTime;
   }
   zoom(f: number) { this.camDist = THREE.MathUtils.clamp(this.camDist * f, 2.4, 11); }
@@ -1122,7 +1122,7 @@ export class World {
         ...[...this.orbObjs].map(([id, g]) => ({ id, kind: 'orb' as const, label: '기억 구슬 줍기', x: g.position.x, z: g.position.z, r: 0.95 })),
         { id: 'roster', kind: 'roster', label: '접수 명단 보기', x: 0, z: 1.35, r: 1.3 },
         { id: 'yeomra', kind: 'yeomra', label: '염라대왕께 말 걸기', x: -5.5, z: -2.5, r: 1.2 },
-        { id: 'staff', kind: 'staff', label: '깨비에게 말 걸기', x: -5.9, z: -4.3, r: 1.1 },
+        { id: 'staff', kind: 'staff', label: '깨비에게 묻기', x: -5.9, z: -4.3, r: 1.1 },
         ...(ghost ? [{ id: 'ghost', kind: 'ghost' as const, label: '유령에게 말 걸기', x: ghost.x, z: ghost.z, r: 1.2 }] : []),
       );
     } else if (this.mapId === 'court') {

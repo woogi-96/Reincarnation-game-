@@ -13,6 +13,7 @@ import { ShopSheet } from './Shop';
 import { DecorateMode } from './Decorate';
 import { EvidenceLabSheet, InterviewSheet, RecordsSheet } from './Office';
 import { FormGuideSheet } from './FormGuide';
+import { FaqSheet } from './Faq';
 import { RetrialSheet } from './Retrial';
 import { AFTER_MERCY, AFTER_OK, GUIDE_LINES, TASKS, afterWrongLines, placeOf, type AfterMap } from '../data/afterlife';
 import { allSouls } from '../data/days';
@@ -80,7 +81,7 @@ export function ExploreScreen() {
   const { s, dispatch } = useGame();
   const [near, setNear] = useState<Interactable | null>(null);
   const [dlg, setDlg] = useState<{ lines: Line[]; title?: string; after?: () => void } | null>(null);
-  const [panel, setPanel] = useState<'none' | 'rules' | 'notebook' | 'shop' | 'decorate' | 'records' | 'interview' | 'lab'>('none');
+  const [panel, setPanel] = useState<'none' | 'rules' | 'notebook' | 'shop' | 'decorate' | 'records' | 'interview' | 'lab' | 'faq'>('none');
   const [fade, setFade] = useState(false);
   const [retrial, setRetrial] = useState<string | null>(null);
   const day = DAYS[s.day];
@@ -156,7 +157,7 @@ export function ExploreScreen() {
             world.setCine(null);
             guiding.current = false;
             dispatch({ type: 'SEEN_GUIDE', key });
-            if (key === 'shop') dispatch({ type: 'GIFT_ITEM', item: 'redlantern', text: '환영 선물: 붉은 전통 등불을 받았다! 공정당에서 꾸미기를 연습해 보자.' });
+            if (key === 'shop') dispatch({ type: 'GIFT_ITEM', item: 'redlantern', text: '환영 선물: 붉은 전통 등불을 받았다! 공정당에 들어가면 생기는 “꾸미기” 버튼으로 놓아 보자.' });
           },
         });
       });
@@ -257,6 +258,9 @@ export function ExploreScreen() {
         setDlg({ lines });
         return;
       }
+      case 'staff':
+        setPanel('faq');
+        return;
       default: {
         const who = near.kind as 'yeomra' | 'staff' | 'ghost';
         setDlg({ lines: NPC_TALK[who]?.[s.day] ?? NPC_TALK[who]?.[0] ?? [] });
@@ -305,7 +309,7 @@ export function ExploreScreen() {
 
   // 구름당 선물 후 꾸미기 연습 안내
   if (s.seenGuides.includes('shop') && !s.seenGuides.includes('deco') && ['shop', 'jeoseung', 'court'].includes(s.map)) {
-    objective = s.map === 'court' ? '연습: 왼쪽 앞 "재판장 꾸미기" 자리에서 선물받은 등불을 놓아 보자' : '연습: 공정당(마당 왼쪽 안쪽)에 가서 선물받은 등불로 재판장을 꾸며 보자';
+    objective = s.map === 'court' ? '연습: 오른쪽 아래에 생긴 "꾸미기" 버튼을 눌러 선물받은 등불을 놓아 보자' : '연습: 공정당(마당 왼쪽 안쪽 재판장)에 들어가 "꾸미기" 버튼으로 등불을 놓아 보자';
   }
 
   if (panel === 'decorate') return <DecorateMode onClose={() => setPanel('none')} />;
@@ -338,6 +342,7 @@ export function ExploreScreen() {
         <div className="explore-right">
           <div className="mini-row">
             <Btn kind="wood" className="rules-mini" onClick={() => setPanel('notebook')}>수첩</Btn>
+            {s.map === 'court' && <Btn kind="wood" className="rules-mini deco-btn" onClick={() => setPanel('decorate')}>꾸미기</Btn>}
             <Btn kind="wood" className="rules-mini" onClick={() => setPanel('rules')}>규칙서</Btn>
           </div>
           <div className="act-row">
@@ -358,6 +363,7 @@ export function ExploreScreen() {
       {panel === 'rules' && <RulesSheet onClose={() => setPanel('none')} />}
       {panel === 'notebook' && <NotebookSheet onClose={() => setPanel('none')} />}
       {panel === 'shop' && <ShopSheet onClose={() => setPanel('none')} />}
+      {panel === 'faq' && <FaqSheet onClose={() => setPanel('none')} />}
       {panel === 'records' && <RecordsSheet onClose={() => setPanel('none')} />}
       {panel === 'interview' && <InterviewSheet onClose={() => setPanel('none')} />}
       {panel === 'lab' && <EvidenceLabSheet onClose={() => setPanel('none')} />}
