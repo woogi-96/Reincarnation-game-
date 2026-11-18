@@ -34,7 +34,7 @@ function useStageSync(s: GameState, ready: boolean) {
       world.ensurePlayer(SELF_BASE.look);
       // 판결석에서 일어나면 재판장 안, 하루를 시작하면 이승 골목(또는 마당 관문)에서
       if (prevScreen.current === 'play') world.setMap('court', [1.9, 1.6, Math.PI]);
-      else if (prevScreen.current !== 'explore') world.setMap(s.map, s.map === 'iseung' ? [-12.6, 0, Math.PI / 2] : s.map === 'jeoseung' ? [-4.4, -5.6, Math.PI] : [0, 2.6, Math.PI]);
+      else if (prevScreen.current !== 'explore') world.setMap(s.map, s.map === 'iseung' ? [-10.6, 0, Math.PI / 2] : s.map === 'jeoseung' ? [-4.4, -5.6, Math.PI] : [0, 2.6, Math.PI]);
     }
     world.setShot(shot);
     prevScreen.current = s.screen;

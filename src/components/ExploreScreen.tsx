@@ -12,6 +12,7 @@ import { NotebookSheet } from './Notebook';
 import { ShopSheet } from './Shop';
 import { DecorateMode } from './Decorate';
 import { EvidenceLabSheet, InterviewSheet, RecordsSheet } from './Office';
+import { FormGuideSheet } from './FormGuide';
 import { RetrialSheet } from './Retrial';
 import { AFTER_MERCY, AFTER_OK, GUIDE_LINES, TASKS, afterWrongLines, placeOf, type AfterMap } from '../data/afterlife';
 import { allSouls } from '../data/days';
@@ -328,6 +329,7 @@ export function ExploreScreen() {
       {panel === 'interview' && <InterviewSheet onClose={() => setPanel('none')} />}
       {panel === 'lab' && <EvidenceLabSheet onClose={() => setPanel('none')} />}
       {fade && <div className="map-fade" />}
+      {!s.seenForms && !dlg && panel === 'none' && <FormGuideSheet onClose={() => dispatch({ type: 'SEEN_FORMS' })} />}
       {retrial && <RetrialSheet soulId={retrial} onClose={() => setRetrial(null)} />}
     </div>
   );

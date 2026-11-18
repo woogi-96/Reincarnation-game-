@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { CharacterLook, Verdict } from '../data/types';
-import { MERCHANT_LOOK, YEOMRA_LOOK } from '../data/days';
+import { MERCHANT_LOOK, SELF_HUMAN_LOOK, YEOMRA_LOOK } from '../data/days';
 import { buildBlossomTree, buildBooth, buildGate, buildHall, buildLantern, buildStoneLantern, buildThrone } from './architecture';
 import { ISEUNG_HOUSES, ISEUNG_STALLS, ISEUNG_TREES, OFFICE_PROPS, OFFICE_ROOMS, OFFICE_WALLS, buildMagicGate, buildOffice, animateItem, buildAfterGate, buildCourt, buildDoorway, buildHeaven, buildHell, buildIseung, buildItem, buildReborn, buildShop } from './maps';
 import { LIVING, SETS, SHOP } from '../data/world';
@@ -98,7 +98,7 @@ const MAP_DEF: Record<MapKey, MapDefT> = {
 };
 /** 맵 이동 관문 (맵 원점 기준) */
 const PORTALS: { map: MapKey; id: string; label: string; x: number; z: number; r: number; to: MapKey; spawn: [number, number, number] }[] = [
-  { map: 'jeoseung', id: 'to-iseung', label: '이승 관문 열기', x: -4.4, z: -6.9, r: 1.4, to: 'iseung', spawn: [-12.6, 0, Math.PI / 2] },
+  { map: 'jeoseung', id: 'to-iseung', label: '이승 관문 열기', x: -4.4, z: -6.9, r: 1.4, to: 'iseung', spawn: [-10.6, 0, Math.PI / 2] },
   { map: 'jeoseung', id: 'to-office', label: '관청 본관 들어가기', x: 6.3, z: 0.6, r: 1.1, to: 'office', spawn: [-10.4, 0, Math.PI / 2] },
   { map: 'office', id: 'to-jeo-5', label: '마당으로 나가기', x: -11.2, z: 0, r: 1.1, to: 'jeoseung', spawn: [5.4, 0.6, -Math.PI / 2] },
   { map: 'jeoseung', id: 'to-shop', label: '구름당(상점) 들어가기', x: 6.4, z: -3.5, r: 1.1, to: 'shop', spawn: [0, 3.0, Math.PI] },
@@ -643,8 +643,7 @@ export class World {
 
   ensurePlayer(look: CharacterLook) {
     if (this.player) return;
-    const humanLook: CharacterLook = { ...look, outfit: 'office', color: '#f2efe8', accent: '#3b4f6b', hat: 'none', hairStyle: 'short', pose: 'walk' };
-    this.human = buildHuman(humanLook, 3);
+    this.human = buildHuman(SELF_HUMAN_LOOK, 3);
     this.ghostForm = buildHuman({ ...look, pose: 'walk' }, 3);
     this.ghostForm.setGhost?.(1);
     this.playerRoot.add(this.human.root, this.ghostForm.root);
@@ -1482,7 +1481,7 @@ export class World {
 
   // ───────────────────────── 초상화 ─────────────────────────
   /** 캐릭터를 같은 화풍으로 렌더해 카드용 초상화 이미지(dataURL)를 만든다 */
-  portrait(id: string, look: CharacterLook | 'yeomra' | 'staff' | 'ghost', seed = 1): string {
+  portrait(id: string, look: CharacterLook | 'yeomra' | 'staff' | 'ghost', seed = 1, ghostForm = false): string {
     if (this.portraitR) this.portraitR.setSize(480, 600, false);
     const hit = this.portraitCache.get(id);
     if (hit) return hit;
@@ -1502,6 +1501,7 @@ export class World {
       else if (look === 'staff') ch = buildDokkaebi();
       else if (look === 'ghost') ch = buildGhost(2, 1.3);
       else ch = buildHuman(look, seed);
+      if (ghostForm) { ch.setGhost?.(1); scene.background = new THREE.Color('#2a2440'); }
       scene.add(ch.root);
       ch.update(0, 0);
       const head = ch.headWorld();

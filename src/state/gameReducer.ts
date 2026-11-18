@@ -64,6 +64,8 @@ export interface GameState {
   tasksDone: string[];
   gifts: string[];
   toast?: { text: string; id: number };
+  /** '두 가지 모습' 안내를 봤는지 */
+  seenForms: boolean;
   /** 휴게실 휴식 → 다음 재판 시간 보너스(초) */
   timeBuff: number;
   restDays: number[];
@@ -100,6 +102,7 @@ export type Action =
   | { type: 'RETRIAL'; soulId: string; verdict: Verdict }
   | { type: 'TASK'; place: AfterMap }
   | { type: 'REST' }
+  | { type: 'SEEN_FORMS' }
   | { type: 'REPORT' }
   | { type: 'INTERVIEW'; soulId: string; reveal: boolean }
   | { type: 'NEXT' }
@@ -152,6 +155,7 @@ export const initialState: GameState = {
   restDays: [],
   reportDays: [],
   interviewed: [],
+  seenForms: false,
 };
 
 /** 염라대왕의 업적 선물 — 조건을 처음 달성하면 희귀 장식을 준다 */
@@ -218,8 +222,11 @@ function reduce(s: GameState, a: Action): GameState {
       const next = { ...s, screen: 'play' as const, map: 'court' as const };
       return { ...next, ...soulReset(next) };
     }
-    case 'MOVE_MAP':
-      return { ...s, map: a.map };
+    case 'MOVE_MAP': {
+      const cross = (s.map === 'iseung') !== (a.map === 'iseung');
+      if (!cross) return { ...s, map: a.map };
+      return { ...s, map: a.map, toast: { text: a.map === 'iseung' ? '사람의 모습이 되었다 — 이승에서는 산 사람들과 대화하고 증거를 주울 수 있다.' : '귀신의 모습이 되었다 — 저승에서는 망자를 만나고 심판할 수 있다.', id: Date.now() } };
+    }
     case 'COLLECT':
       if (s.evidence.includes(a.id)) return s;
       return { ...s, evidence: [...s.evidence, a.id], toast: { text: `증거 획득: ${EVIDENCE.find((e) => e.id === a.id)?.name ?? ''}`, id: Date.now() } };
@@ -289,6 +296,8 @@ function reduce(s: GameState, a: Action): GameState {
       const t = TASKS[a.place];
       return { ...s, tasksDone: [...s.tasksDone, key], coins: s.coins + t.reward, cloudLog: [...s.cloudLog, { day: s.day, label: `운영: ${t.name}`, amount: t.reward }], toast: { text: `${t.name} 완료! (구름 +${t.reward})`, id: Date.now() } };
     }
+    case 'SEEN_FORMS':
+      return { ...s, seenForms: true };
     case 'REST':
       if (s.restDays.includes(s.day)) return { ...s, toast: { text: '오늘은 이미 쉬었다. 깨비: "또 쉬시게요?"', id: Date.now() } };
       return { ...s, restDays: [...s.restDays, s.day], timeBuff: 10, toast: { text: '따뜻한 국화차 한 잔. 다음 재판 제한 시간 +10초!', id: Date.now() } };

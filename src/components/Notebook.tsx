@@ -4,13 +4,14 @@ import { allSouls } from '../data/days';
 import { EVIDENCE } from '../data/world';
 import { Sheet } from './Sheets';
 import { STAT_NAME, worldStats, type AfterMap } from '../data/afterlife';
+import { FormGuideBody } from './FormGuide';
 
 const KIND_MARK: Record<string, string> = { doc: '文', photo: '影', object: '物', testimony: '言' };
 
 /** 조사 수첩 — 수집한 증거(망자별) · 판결 기록 · 구름 내역 */
 export function NotebookSheet({ onClose }: { onClose: () => void }) {
   const { s } = useGame();
-  const [tab, setTab] = useState<'ev' | 'verdict' | 'world' | 'cloud'>('ev');
+  const [tab, setTab] = useState<'ev' | 'verdict' | 'world' | 'cloud' | 'forms'>('ev');
   const stats = worldStats(s.verdicts, s.tasksDone, s.retried);
   const souls = allSouls();
   const got = EVIDENCE.filter((e) => s.evidence.includes(e.id));
@@ -18,8 +19,8 @@ export function NotebookSheet({ onClose }: { onClose: () => void }) {
   got.forEach((e) => bySoul.set(e.soulId, [...(bySoul.get(e.soulId) ?? []), e]));
   return (
     <Sheet onClose={onClose} title={<b className="rules-title">조사 수첩</b>}>
-      <div className="tabs" role="tablist">
-        {([['ev', '증거'], ['verdict', '판결'], ['world', '세계 운영'], ['cloud', '구름']] as const).map(([k, l]) => (
+      <div className="tabs scroll-x" role="tablist">
+        {([['ev', '증거'], ['verdict', '판결'], ['world', '세계 운영'], ['cloud', '구름'], ['forms', '나의 모습']] as const).map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
@@ -57,6 +58,7 @@ export function NotebookSheet({ onClose }: { onClose: () => void }) {
             <p className="small muted">공정한 판결은 지표를 올리고, 억울한 판결은 떨어뜨립니다. 來世門 너머 사후세계에서 운영 과제와 재심으로 회복할 수 있어요. 재심 {s.retried.length}건.</p>
           </div>
         )}
+        {tab === 'forms' && <FormGuideBody />}
         {tab === 'cloud' && (
           <>
             <p className="nb-total"><i className="cloud-ico" aria-hidden="true" /> 보유 구름 <b>{s.coins.toLocaleString()}</b></p>

@@ -431,6 +431,9 @@ export const SELF_BASE: Omit<Soul, 'deeds'> = {
   look: { gender: 'm', age: 'young', skin: SKIN.fair, hair: '#1e1a1c', hairStyle: 'short', outfit: 'judge', color: '#2a2740', accent: '#c9b26a', eyes: 'round', hat: 'jeoseung', pose: 'counter' },
 };
 
+/** 이승에서 빌리는 '생전의 모습' — 셔츠 차림의 평범한 직장인 */
+export const SELF_HUMAN_LOOK: import('./types').CharacterLook = { ...SELF_BASE.look, outfit: 'office', color: '#f2efe8', accent: '#3b4f6b', hat: 'none', hairStyle: 'short', pose: 'walk' };
+
 /** 저승 상점 '구름당' 주인 — 구름 할멈 */
 export const MERCHANT_LOOK: import('./types').CharacterLook = { gender: 'f', age: 'old', skin: '#e2c2b0', hair: '#f0ece6', hairStyle: 'bun', outfit: 'hanbok_f', color: '#5a4a8a', accent: '#d9b44a', eyes: 'gentle', blush: true, earrings: true, pose: 'clasp' };
 

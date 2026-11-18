@@ -754,3 +754,24 @@ input { font-family: inherit; user-select: text; -webkit-user-select: text; }
 .sheet { border-top: none; box-shadow: 0 -12px 30px rgba(0, 0, 0, 0.5); }
 .sheet::before { content: ''; position: absolute; left: 0; right: 0; top: -6px; height: 12px; border-radius: 6px; background: linear-gradient(180deg, #8a4a2a, #4a1e12); box-shadow: 0 3px 5px rgba(0, 0, 0, 0.4); }
 .sheet { position: relative; }
+
+/* 나의 두 가지 모습 */
+.forms-lead { margin: 4px 0 10px; font-family: var(--font-title); font-weight: 700; font-size: 14.5px; line-height: 1.6; word-break: keep-all; }
+.forms-cards { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; }
+.form-card { margin: 0; border-radius: 12px; overflow: hidden; border: 2px solid #c9a24a; box-shadow: 0 4px 0 rgba(90, 60, 30, 0.35), 0 8px 16px rgba(0, 0, 0, 0.3); background: #e9dcc2; }
+.form-card.ghost { background: #2a2440; border-color: #8ab0ff; box-shadow: 0 4px 0 rgba(30, 40, 90, 0.5), 0 0 18px rgba(130, 170, 255, 0.45); }
+.form-img { aspect-ratio: 4 / 5; }
+.form-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.form-card figcaption { padding: 6px 8px; text-align: center; background: rgba(255, 255, 255, 0.55); }
+.form-card.ghost figcaption { background: rgba(20, 16, 40, 0.75); color: #dfe8ff; }
+.form-card figcaption b { display: block; font-family: var(--font-title); font-size: 15px; }
+.form-card figcaption span { font-size: 11.5px; opacity: 0.8; }
+.form-arrow { display: flex; flex-direction: column; align-items: center; gap: 2px; color: #8e2f26; }
+.form-arrow span { width: 34px; height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: #8e2f26; color: #f1cf6a; font-family: var(--font-hanja); font-weight: 900; box-shadow: 0 3px 0 #4a1410; }
+.form-arrow small { font-size: 10.5px; text-align: center; color: var(--ink-soft); line-height: 1.3; }
+.forms-table { width: 100%; margin: 12px 0 8px; border-collapse: collapse; font-size: 12.5px; table-layout: fixed; }
+.forms-table th, .forms-table td { border-bottom: 1px dashed var(--hanji-dd); padding: 6px 4px; text-align: left; vertical-align: top; word-break: keep-all; line-height: 1.45; }
+.forms-table thead th { font-family: var(--font-title); font-size: 13px; color: #3a2a4e; }
+.forms-table thead th:nth-child(3) { color: #3a4a8a; }
+.forms-table tbody th { width: 64px; color: var(--ink-soft); font-weight: 700; }
+.forms-ok { width: 100%; margin-top: 8px; }
