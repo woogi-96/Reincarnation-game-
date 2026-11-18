@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dressPerimeter } from './dress';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -51,7 +52,7 @@ function shotFor(name: ShotName, aspect: number): Shot {
     case 'decorate':
       return { pos: V(0, portrait ? 11.5 : 9, portrait ? 6.5 : 7.5).add(COURT), target: V(0, 0, -1.2).add(COURT), fov: portrait ? 60 : 50, centerY: portrait ? 0.42 : 0.5 };
     case 'explore':
-      return { pos: V(0, 4, 6), target: V(0, 1, 0), fov: portrait ? 62 : 52, centerY: 0.5 };
+      return { pos: V(0, 4, 6), target: V(0, 1, 0), fov: portrait ? 56 : 50, centerY: 0.5 };
     case 'ending':
       return portrait
         ? { pos: V(0.5, 1.3, -1.6), target: V(0, 2.6, -12), fov: 60, centerY: 0.45 }
@@ -636,6 +637,7 @@ export class World {
   camYaw = 0;
   camPitch = 0.42;
   camDist = 5.6;
+  camDistCur = 5.6;
   lastDrag = -10;
   camRay = new THREE.Raycaster();
 
@@ -801,7 +803,7 @@ export class World {
     this.playerRoot.visible = on;
     if (this.boothUpper) { this.boothUpper.visible = !on; this.boothLantern.visible = !on; }
     this.queue.forEach((q) => (q.ch.root.visible = on && this.mapId === 'jeoseung'));
-    if (!on) { this.moveInput = { x: 0, y: 0 }; this.setNearest(null); }
+    if (!on) { this.moveInput = { x: 0, y: 0 }; this.setNearest(null); if (this.promptTag) this.promptTag.visible = false; }
   }
 
   placePlayer(x: number, z: number, heading = Math.PI) {
@@ -811,6 +813,7 @@ export class World {
     this.playerRoot.rotation.y = heading;
     this.camYaw = heading + Math.PI;
     this.followTarget.copy(this.playerRoot.position);
+    this.camDistCur = this.camDist;
   }
 
   setMoveInput(x: number, y: number) {
@@ -910,6 +913,47 @@ export class World {
     });
   }
 
+  promptTag: THREE.Sprite | null = null;
+  promptKey = '';
+  /** 3D 공간 속 상호작용 안내 — 대상 머리 위에 떠 있는 한지 이름표 */
+  updatePrompt(it: Interactable | null, t: number) {
+    if (!this.promptTag) {
+      this.promptTag = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false }));
+      this.promptTag.renderOrder = 999;
+      this.scene.add(this.promptTag);
+    }
+    const tag = this.promptTag;
+    tag.visible = !!it && !this.inputLocked && this.shotName === 'explore';
+    if (!it) return;
+    const key = it.kind + it.label;
+    if (key !== this.promptKey) {
+      this.promptKey = key;
+      const [c, ctx] = canvas(512, 160);
+      ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 6;
+      const grd = ctx.createLinearGradient(0, 20, 0, 130);
+      grd.addColorStop(0, '#fbf3df'); grd.addColorStop(1, '#e6d5b2');
+      ctx.fillStyle = grd;
+      ctx.beginPath(); ctx.roundRect(20, 22, 472, 100, 18); ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.strokeStyle = '#7a3a24'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.fillStyle = '#8e2f26'; ctx.beginPath(); ctx.roundRect(36, 38, 68, 68, 12); ctx.fill();
+      ctx.fillStyle = '#fff3d8'; ctx.font = '900 44px "Noto Sans KR", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('E', 70, 74);
+      ctx.fillStyle = '#2a2030'; ctx.font = '800 40px "Noto Sans KR", sans-serif'; ctx.textAlign = 'left';
+      const label = it.label.length > 13 ? it.label.slice(0, 13) + '…' : it.label;
+      ctx.fillText(label, 122, 74);
+      ctx.fillStyle = '#7a3a24'; ctx.beginPath(); ctx.moveTo(240, 122); ctx.lineTo(272, 122); ctx.lineTo(256, 146); ctx.fill();
+      const old = (tag.material as THREE.SpriteMaterial).map;
+      (tag.material as THREE.SpriteMaterial).map = tex(c);
+      (tag.material as THREE.SpriteMaterial).needsUpdate = true;
+      old?.dispose();
+    }
+    const h = it.kind === 'soul' || it.kind === 'living' || it.kind === 'afterSoul' ? 2.05 : it.kind === 'portal' ? 2.9 : it.kind === 'booth' || it.kind === 'room' ? 2.0 : 1.6;
+    tag.position.set(it.x, h + Math.sin(t * 2.4) * 0.05, it.z);
+    const sc = this.aspect() < 0.8 ? 0.24 : 0.16;
+    tag.scale.set(sc, sc * 0.3125, 1);
+  }
+
   setNearest(it: Interactable | null) {
     const id = it ? it.id : null;
     if (id === this.nearestId) return;
@@ -965,11 +1009,12 @@ export class World {
       d = Math.atan2(Math.sin(d), Math.cos(d));
       this.playerHeading += d * Math.min(1, dt * 12);
       this.walkPhase += dt * (run ? 15 : 10);
-      // 일정 시간 카메라를 안 돌렸으면 캐릭터 뒤쪽으로 천천히 따라감
-      if (t - this.lastDrag > 1.6) {
+      // 앞으로 걸을 때만, 그리고 한동안 카메라를 안 돌렸을 때만 아주 천천히 뒤로 돌아감
+      // (옆걸음까지 따라 돌면 '앞' 방향이 계속 바뀌어 빙글빙글 도는 어지러움이 생긴다)
+      if (t - this.lastDrag > 2.5 && y > 0.5 && Math.abs(x) < 0.3) {
         let dy = this.playerHeading + Math.PI - this.camYaw;
         dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-        this.camYaw += dy * Math.min(1, dt * 1.4);
+        this.camYaw += dy * Math.min(1, dt * 0.6);
       }
     } else this.walkPhase += dt * 2;
     // 점프 · 중력
@@ -1063,6 +1108,7 @@ export class World {
     }
     this.interactables = all;
     this.setNearest(best);
+    this.updatePrompt(best, t);
   }
 
   // ───────────── 맵 · 이승 · 재판장 · 상점 ─────────────
@@ -1130,6 +1176,12 @@ export class World {
     od.position.set(6.95, 0, 0.6);
     od.rotation.y = -Math.PI / 2;
     this.jeo.add(od);
+    // 가장자리 채우기 (막다른 길이 비어 보이지 않게)
+    dressPerimeter(this.jeo, MAP_DEF.jeoseung.bounds, 'jeoseung', [[0, -8.85, 11], [6.95, -3.5, 1.6], [6.95, 0.6, 1.6], [-8.75, -6.4, 1.6], [-9.35, -2.5, 2.4], [-4.4, -8.85, 2.5]], 3);
+    dressPerimeter(this.mapGroups.iseung, MAP_DEF.iseung.bounds, 'village', [[-17.2, 0, 3.2], [-18.4, 0, 3.2]], 5);
+    dressPerimeter(this.mapGroups.heaven, MAP_DEF.heaven.bounds, 'heaven', [[-7.6, 2.2, 2.2], [-8.75, 2.2, 2.2]], 7);
+    dressPerimeter(this.mapGroups.reborn, MAP_DEF.reborn.bounds, 'reborn', [[5.8, -4.2, 2.2], [-5.8, -4.2, 2.2], [-6.2, 2.4, 2.2], [7.15, -4.2, 2.2], [-7.15, -4.2, 2.2], [-7.15, 2.4, 2.2]], 9);
+    dressPerimeter(this.mapGroups.hell, MAP_DEF.hell.bounds, 'hell', [[7.4, 3.0, 2.2], [8.35, 3.0, 2.2]], 11);
     // 관청 본관
     const off = buildOffice();
     off.position.copy(ORIGIN.office);
@@ -1378,7 +1430,8 @@ export class World {
   followShot(): Shot {
     const base = shotFor('explore', this.aspect());
     const p = this.player ? this.playerRoot.position : V(0, 0, 0);
-    this.followTarget.lerp(V(p.x, p.y * 0.5, p.z), 0.2);
+    // 걸음 흔들림·부유는 카메라에 전달하지 않는다 (점프만 일부 반영)
+    this.followTarget.lerp(V(p.x, this.jumpY * 0.4, p.z), 0.12);
     const target = this.followTarget.clone().add(V(0, 1.05, 0));
     const cp = Math.cos(this.camPitch), sp2 = Math.sin(this.camPitch);
     const dir = V(Math.sin(this.camYaw) * cp, sp2, Math.cos(this.camYaw) * cp);
@@ -1400,7 +1453,9 @@ export class World {
         break;
       }
     }
-    const pos = target.clone().add(dir.multiplyScalar(dist));
+    // 거리 변화는 부드럽게: 가려지면 빨리 당기고, 풀리면 천천히 물러난다
+    this.camDistCur += (dist - this.camDistCur) * (dist < this.camDistCur ? 0.35 : 0.05);
+    const pos = target.clone().add(dir.multiplyScalar(this.camDistCur));
     pos.y = Math.max(0.35, pos.y);
     return { pos, target, fov: base.fov, centerY: 0.5 };
   }
@@ -1487,7 +1542,7 @@ export class World {
     } else {
       // 숨 쉬듯 미세한 카메라 흔들림
       const s = this.camTo;
-      const k = this.shotName === 'explore' ? 0.3 : 1;
+      const k = this.shotName === 'explore' ? 0 : 1;
       const drift = V(Math.sin(t * 0.21) * 0.04 * k, Math.sin(t * 0.17) * 0.025 * k, 0);
       this.applyCam({ pos: s.pos.clone().add(drift), target: s.target, fov: s.fov, centerY: s.centerY });
     }
