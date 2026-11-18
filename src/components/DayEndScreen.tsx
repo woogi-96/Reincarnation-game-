@@ -26,12 +26,12 @@ export function DayEndScreen() {
             <dd><b>{s.dayMercy}</b>명</dd>
           </div>
           <div>
-            <dt>획득 엽전</dt>
-            <dd className="gold"><b>+{s.dayCoins}</b>냥</dd>
+            <dt>오늘 받은 구름</dt>
+            <dd className="gold"><b>+{s.dayCoins}</b></dd>
           </div>
           <div>
-            <dt>누적 엽전</dt>
-            <dd><b>{s.coins.toLocaleString()}</b>냥</dd>
+            <dt>보유 구름</dt>
+            <dd><b>{s.coins.toLocaleString()}</b></dd>
           </div>
         </dl>
         <div className="yeomra-quote">

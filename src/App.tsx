@@ -3,7 +3,9 @@ import { gameReducer, initialState, type Action, type GameState, currentSoul } f
 import { useTimer } from './hooks/useTimer';
 import { probeAi } from './api/interrogate';
 import { world } from './three/world';
-import { SELF_BASE } from './data/days';
+import { MERCHANT_LOOK, SELF_BASE } from './data/days';
+import { LIVING } from './data/world';
+import { loadGame, saveGame } from './state/save';
 import { computeEnding } from './engine/ending';
 import { TitleScreen } from './components/TitleScreen';
 import { MemoScreen } from './components/MemoScreen';
@@ -16,6 +18,7 @@ import { Fade } from './components/common';
 import { isMuted, setMuted, sfx } from './audio/sfx';
 
 interface Ctx { s: GameState; dispatch: Dispatch<Action>; portraits: Record<string, string> }
+export { loadGame };
 const GameCtx = createContext<Ctx>(null as unknown as Ctx);
 export const useGame = () => useContext(GameCtx);
 
@@ -29,9 +32,9 @@ function useStageSync(s: GameState, ready: boolean) {
     const shot = s.screen === 'story' ? (s.story === 'day' && s.day === 0 ? 'title' : s.story === 'epilogue' ? 'dayEnd' : 'memo') : s.screen;
     if (s.screen === 'explore') {
       world.ensurePlayer(SELF_BASE.look);
-      // 창구에서 일어나면 창구 옆, 하루를 시작하면 관문 쪽에서
-      if (prevScreen.current === 'play') world.placePlayer(1.9, 1.5, Math.PI);
-      else world.placePlayer(0.2, -7.2, 0);
+      // 판결석에서 일어나면 재판장 안, 하루를 시작하면 이승 골목(또는 마당 관문)에서
+      if (prevScreen.current === 'play') world.setMap('court', [1.9, 1.6, Math.PI]);
+      else if (prevScreen.current !== 'explore') world.setMap(s.map, s.map === 'iseung' ? [-8.6, 0.2, Math.PI / 2] : s.map === 'jeoseung' ? [0.2, -6.6, Math.PI] : [0, 2.6, Math.PI]);
     }
     world.setShot(shot);
     prevScreen.current = s.screen;
@@ -126,11 +129,27 @@ export default function App() {
     const st = world.portrait('__staff', 'staff');
     const me = world.portrait('__me', SELF_BASE.look, 3);
     const gh = world.portrait('__ghost', 'ghost');
-    setPortraits((p) => ({ ...p, __yeomra: y, __staff: st, __me: me, __ghost: gh }));
+    const mc = world.portrait('__merchant', MERCHANT_LOOK, 13);
+    const living = Object.fromEntries(LIVING.map((n, i) => [n.id, world.portrait(n.id, n.look, 40 + i)]));
+    setPortraits((p) => ({ ...p, __yeomra: y, __staff: st, __me: me, __ghost: gh, __merchant: mc, ...living }));
   }, [ready]);
 
   useTimer(s, dispatch);
   useStageSync(s, ready);
+
+  // 자동 저장 (심판 진행 중 제외)
+  useEffect(() => {
+    const id = setTimeout(() => saveGame(s), 400);
+    return () => clearTimeout(id);
+  }, [s.screen, s.map, s.day, s.idx, s.coins, s.evidence.length, s.inventory, s.placements, s.orbsTaken.length]);
+
+  const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => {
+    if (!s.toast) return;
+    setToast(s.toast.text);
+    const id = setTimeout(() => setToast(null), 2800);
+    return () => clearTimeout(id);
+  }, [s.toast?.id]);
 
   return (
     <GameCtx.Provider value={{ s, dispatch, portraits }}>
@@ -146,6 +165,7 @@ export default function App() {
           {muted ? '🔇' : '🔊'}
         </button>
         {s.screen === 'title' && <Fade k="title"><TitleScreen /></Fade>}
+        {toast && <div className="toast global" role="status">{toast}</div>}
         {s.screen === 'story' && <Fade k={`story${s.story}${s.day}`}><StoryScreen /></Fade>}
         {s.screen === 'memo' && <Fade k={`memo${s.day}`}><MemoScreen /></Fade>}
         {s.screen === 'explore' && <Fade k={`explore${s.day}`}><ExploreScreen /></Fade>}

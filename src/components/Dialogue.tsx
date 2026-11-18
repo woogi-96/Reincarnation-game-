@@ -6,7 +6,7 @@ import { sfx } from '../audio/sfx';
 import { world } from '../three/world';
 import { Portrait } from './common';
 
-const PORTRAIT_KEY: Record<string, string> = { yeomra: '__yeomra', staff: '__staff', ghost: '__ghost', me: '__me' };
+const PORTRAIT_KEY: Record<string, string> = { yeomra: '__yeomra', staff: '__staff', ghost: '__ghost', me: '__me', merchant: '__merchant' };
 
 export function speakerName(who: string): string {
   if (who in SPEAKER_NAME) return SPEAKER_NAME[who];
@@ -24,6 +24,8 @@ export function DialogueBox({ lines, onDone, title }: { lines: Line[]; onDone: (
     setShown(0);
     if (!line) return;
     if (line.who === 'yeomra' || line.who === 'staff') world.yeomraTalk(Math.min(2600, full.length * 55));
+    else if (line.who.startsWith('npc-')) world.livingTalk(line.who, Math.min(2600, full.length * 55));
+    else if (line.who === 'merchant') world.merchant?.talk(Math.min(2600, full.length * 55));
     else if (line.who !== 'narr' && line.who !== 'me' && line.who !== 'ghost') world.queueTalk(line.who, Math.min(2600, full.length * 55));
     const id = setInterval(() => setShown((n) => (n >= full.length ? n : n + 1)), 28);
     return () => clearInterval(id);

@@ -7,7 +7,8 @@ import { sumScore } from '../engine/verdict';
 import { world } from '../three/world';
 import { sfx } from '../audio/sfx';
 import { Btn, Hanji, Portrait, Seal, VERDICT_META } from './common';
-import { InterrogateSheet, RulesSheet } from './Sheets';
+import { EvidenceSheet, InterrogateSheet, RulesSheet } from './Sheets';
+import { TRIALS } from '../data/world';
 
 function Hud() {
   const { s } = useGame();
@@ -33,9 +34,9 @@ function Hud() {
         </span>
       </div>
       <div className={`hud-coins ${bump ? 'bump' : ''}`}>
-        <i className="coin" aria-hidden="true" />
+        <i className="cloud-ico" aria-hidden="true" />
         <b>{s.coins.toLocaleString()}</b>
-        <span>냥</span>
+        <span>구름</span>
       </div>
     </div>
   );
@@ -68,13 +69,13 @@ function SpeechBubble() {
       <p>{s.waiting ? <span className="dots"><i /><i /><i /></span> : text}</p>
       {offer && (
         <div className="bribe">
-          <span>✉ 봉투를 내민다 · {soul.bribe}냥</span>
+          <span>✉ 봉투를 내민다 · 구름 {soul.bribe}</span>
           <Btn kind="chip" className="bribe-btn" onClick={() => dispatch({ type: 'TAKE_BRIBE' })}>
             몰래 받기
           </Btn>
         </div>
       )}
-      {s.bribeTaken && <div className="bribe taken">봉투를 받았다… (+{soul.bribe}냥)</div>}
+      {s.bribeTaken && <div className="bribe taken">봉투를 받았다… (구름 +{soul.bribe})</div>}
     </div>
   );
 }
@@ -164,8 +165,16 @@ function ResultBox() {
     <div className={`result ${cls}`}>
       <div className="result-main">
         <b>{title}</b>
-        {!soul.self && r.coinDelta > 0 && <span className="plus">+{r.coinDelta}냥{r.perfect ? ' (보너스 +50)' : ''}</span>}
+        {!soul.self && <span className="plus"><i className="cloud-ico sm" aria-hidden="true" /> +{r.coinDelta}</span>}
       </div>
+      {!soul.self && s.lastReward && s.lastReward.lines.length > 0 && (
+        <ul className="reward-lines">
+          {s.lastReward.lines.map((l, i) => (
+            <li key={l.label} style={{ animationDelay: `${0.5 + i * 0.12}s` }}><span>{l.label}</span><b>+{l.amount}</b></li>
+          ))}
+          <li className="sum"><span>누적 구름</span><b>{s.coins.toLocaleString()}</b></li>
+        </ul>
+      )}
       <div className="result-detail">
         {soul.self && <>당신의 판정이 기록되었다. 염라대왕이 조용히 장부를 덮는다.</>}
         {!soul.self && r.outcome === 'correct' && <>{r.answer} · {r.reason}</>}
@@ -174,7 +183,8 @@ function ResultBox() {
         {!soul.self && r.outcome === 'wrong' && (
           <>
             정답은 <b>{r.answer}</b> ({r.reason})
-            {r.missedStain && <div className="hint">얼룩 카드였다. 질문하거나 마당의 붉은 기억 구슬로 진짜 기록을 확인했어야 했다.</div>}
+            {r.missedStain && <div className="hint">얼룩 카드였다. 이승 증거·질문·붉은 기억 구슬로 진짜 기록을 확인했어야 했다.</div>}
+            <div className="hint">이번 심판의 구름 보상은 없다.</div>
           </>
         )}
       </div>
@@ -185,7 +195,7 @@ function ResultBox() {
       ) : (
         <div className="result-actions">
           <Btn kind="ghost" className="btn-yard" onClick={() => { sfx.page(); dispatch({ type: 'NEXT_EXPLORE' }); }}>
-            마당 둘러보기
+            자리에서 일어나기
           </Btn>
           <Btn kind="wood" className="btn-next" onClick={() => { sfx.page(); dispatch({ type: 'NEXT' }); }}>
             다음 손님 →
@@ -299,15 +309,19 @@ export function PlayScreen() {
       </div>
       <div className="tools">
         <Btn kind="wood" disabled={!canAsk} onClick={() => dispatch({ type: 'OPEN_SHEET', sheet: 'ask' })}>
-          🗨 질문하기 <small>{s.asked}/{MAX_QUESTIONS}</small>
+          問 질문 <small>{s.asked}/{MAX_QUESTIONS}</small>
+        </Btn>
+        <Btn kind="wood" className={TRIALS[soul.id] ? 'has-ev' : ''} onClick={() => dispatch({ type: 'OPEN_SHEET', sheet: 'evidence' })} disabled={s.locked}>
+          證 증거 제시
         </Btn>
         <Btn kind="wood" onClick={() => dispatch({ type: 'OPEN_SHEET', sheet: 'rules' })} disabled={s.locked}>
-          📜 규칙서
+          규칙서
         </Btn>
       </div>
       <div className="bottom-bar">{s.locked && s.lastResult ? <ResultBox /> : <VerdictBar />}</div>
       {s.sheet === 'ask' && <InterrogateSheet />}
       {s.sheet === 'rules' && <RulesSheet />}
+      {s.sheet === 'evidence' && <EvidenceSheet />}
     </div>
   );
 }

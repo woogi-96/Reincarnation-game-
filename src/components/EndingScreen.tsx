@@ -29,7 +29,7 @@ export function EndingScreen() {
           <div><dt>정확도</dt><dd><b>{acc}%</b> <small>({s.correct}/{s.judged})</small></dd></div>
           <div><dt>사정 봐줌</dt><dd><b>{s.mercy}</b>명</dd></div>
           <div><dt>뇌물</dt><dd className={s.bribes ? 'neg' : ''}><b>{s.bribes}</b>번</dd></div>
-          <div><dt>엽전</dt><dd><b>{s.coins.toLocaleString()}</b>냥</dd></div>
+          <div><dt>염라의 구름</dt><dd><b>{s.coins.toLocaleString()}</b></dd></div>
         </dl>
         <div className="self-line">
           <small>나에 대한 판정</small>

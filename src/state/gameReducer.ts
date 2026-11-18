@@ -2,6 +2,10 @@ import { DAYS } from '../data/days';
 import type { ChatLine, Soul, Verdict } from '../data/types';
 import { buildSelfCard } from '../engine/selfCard';
 import { judge, type JudgeResult } from '../engine/verdict';
+import { EVIDENCE, SHOP, TRIALS, type MapId } from '../data/world';
+
+export interface Placement { uid: string; itemId: string; x: number; z: number; rot: number; r: number }
+export interface RewardLine { label: string; amount: number }
 
 export const MAX_QUESTIONS = 4;
 export const QUESTION_COST = 6;
@@ -31,7 +35,7 @@ export interface GameState {
   bribeTaken: boolean;
   locked: boolean;
   waiting: boolean;
-  sheet: 'none' | 'ask' | 'rules';
+  sheet: 'none' | 'ask' | 'rules' | 'evidence';
   chatLog: ChatLine[];
   lastResult?: JudgeResult & { coinDelta: number; perfect?: boolean };
   selfVerdict?: { verdict: Verdict | 'timeout'; answer: Verdict };
@@ -45,13 +49,24 @@ export interface GameState {
   orbsTaken: string[];
   coinsTaken: string[];
   perfects: number;
+  /** 현재 탐색 중인 맵 */
+  map: MapId;
+  evidence: string[];
+  /** 증거 제시 성공 `${soulId}:${claimId}` */
+  presented: string[];
+  inventory: Record<string, number>;
+  placements: Placement[];
+  cloudLog: { day: number; label: string; amount: number }[];
+  verdicts: Record<string, { verdict: Verdict | 'timeout'; outcome: string; day: number }>;
+  lastReward?: { lines: RewardLine[]; total: number };
+  toast?: { text: string; id: number };
 }
 
 export type Action =
   | { type: 'START' }
   | { type: 'BEGIN_DAY' }
   | { type: 'TICK'; dt: number }
-  | { type: 'OPEN_SHEET'; sheet: 'ask' | 'rules' }
+  | { type: 'OPEN_SHEET'; sheet: 'ask' | 'rules' | 'evidence' }
   | { type: 'CLOSE_SHEET' }
   | { type: 'ASK_START'; text: string; id?: string }
   | { type: 'ASK_ANSWER'; text: string; reveal: boolean; suspicion: number }
@@ -65,6 +80,14 @@ export type Action =
   | { type: 'PICK_ORB'; id: string; revealSoul?: string }
   | { type: 'COIN'; id: string; value: number }
   | { type: 'NEXT_EXPLORE' }
+  | { type: 'MOVE_MAP'; map: MapId }
+  | { type: 'COLLECT'; id: string }
+  | { type: 'PRESENT'; claimId: string; ok: boolean }
+  | { type: 'BUY'; itemId: string }
+  | { type: 'PLACE'; placement: Placement }
+  | { type: 'UNPLACE'; uid: string }
+  | { type: 'TOAST'; text: string }
+  | { type: 'LOAD'; state: GameState }
   | { type: 'NEXT' }
   | { type: 'NEXT_DAY' }
   | { type: 'RESTART' }
@@ -101,6 +124,13 @@ export const initialState: GameState = {
   orbsTaken: [],
   coinsTaken: [],
   perfects: 0,
+  map: 'jeoseung',
+  evidence: [],
+  presented: [],
+  inventory: {},
+  placements: [],
+  cloudLog: [],
+  verdicts: {},
 };
 
 function soulReset(s: GameState): Partial<GameState> {
@@ -136,15 +166,68 @@ export function gameReducer(s: GameState, a: Action): GameState {
     case 'BEGIN_DAY': {
       const day = DAYS[s.day];
       const daySouls = day.self ? [buildSelfCard(s.mercy, s.bribes)] : day.souls;
-      return { ...s, screen: 'explore', idx: 0, daySouls, dayCorrect: 0, dayJudged: 0, dayMercy: 0, dayCoins: 0, sheet: 'none' };
+      const hasCase = EVIDENCE.some((e) => e.day === s.day);
+      return { ...s, screen: 'explore', map: hasCase ? 'iseung' : 'jeoseung', idx: 0, daySouls, dayCorrect: 0, dayJudged: 0, dayMercy: 0, dayCoins: 0, sheet: 'none' };
     }
     case 'STORY_DONE':
       return { ...s, screen: s.story === 'epilogue' ? 'ending' : 'memo' };
     case 'SIT': {
       if (s.screen !== 'explore' || s.idx >= s.daySouls.length) return s;
-      const next = { ...s, screen: 'play' as const };
+      const next = { ...s, screen: 'play' as const, map: 'court' as const };
       return { ...next, ...soulReset(next) };
     }
+    case 'MOVE_MAP':
+      return { ...s, map: a.map };
+    case 'COLLECT':
+      if (s.evidence.includes(a.id)) return s;
+      return { ...s, evidence: [...s.evidence, a.id], toast: { text: `증거 획득: ${EVIDENCE.find((e) => e.id === a.id)?.name ?? ''}`, id: Date.now() } };
+    case 'PRESENT': {
+      const soul = currentSoul(s);
+      if (!soul || s.locked) return s;
+      if (!a.ok) return { ...s, suspicion: Math.max(0, s.suspicion - 10), chatLog: [...s.chatLog, { role: 'system', text: '증거가 맞지 않는다. 망자가 반박했다.' }] };
+      const key = `${soul.id}:${a.claimId}`;
+      if (s.presented.includes(key)) return s;
+      const claim = TRIALS[soul.id]?.claims.find((c) => c.id === a.claimId);
+      const reveal = claim?.effect === 'reveal' && !!soul.stain && !s.revealed;
+      return {
+        ...s,
+        presented: [...s.presented, key],
+        suspicion: Math.min(100, s.suspicion + 25),
+        revealed: s.revealed || reveal,
+        revealedIds: reveal ? [...s.revealedIds, soul.id] : s.revealedIds,
+        revealTick: reveal ? s.revealTick + 1 : s.revealTick,
+        chatLog: [...s.chatLog, ...(claim?.success ?? []).map((l) => ({ role: 'npc' as const, text: l.text })), { role: 'system', text: reveal ? '증거로 거짓말을 깨뜨렸다! 기록 카드가 진짜 기록으로 바뀐다.' : '증거가 증언과 맞아떨어졌다.' }],
+      };
+    }
+    case 'BUY': {
+      const item = SHOP.find((i) => i.id === a.itemId);
+      if (!item || s.coins < item.price) return s;
+      const owned = (s.inventory[item.id] ?? 0) + s.placements.filter((p) => p.itemId === item.id).length;
+      if (!item.stackable && owned > 0) return s;
+      return {
+        ...s,
+        coins: s.coins - item.price,
+        inventory: { ...s.inventory, [item.id]: (s.inventory[item.id] ?? 0) + 1 },
+        cloudLog: [...s.cloudLog, { day: s.day, label: `구매: ${item.name}`, amount: -item.price }],
+        toast: { text: `${item.name} 구매 완료! 재판장에서 배치할 수 있어요.`, id: Date.now() },
+      };
+    }
+    case 'PLACE': {
+      const exists = s.placements.find((p) => p.uid === a.placement.uid);
+      if (exists) return { ...s, placements: s.placements.map((p) => (p.uid === a.placement.uid ? a.placement : p)) };
+      const have = s.inventory[a.placement.itemId] ?? 0;
+      if (have <= 0) return s;
+      return { ...s, placements: [...s.placements, a.placement], inventory: { ...s.inventory, [a.placement.itemId]: have - 1 } };
+    }
+    case 'UNPLACE': {
+      const p = s.placements.find((k) => k.uid === a.uid);
+      if (!p) return s;
+      return { ...s, placements: s.placements.filter((k) => k.uid !== a.uid), inventory: { ...s.inventory, [p.itemId]: (s.inventory[p.itemId] ?? 0) + 1 } };
+    }
+    case 'TOAST':
+      return { ...s, toast: { text: a.text, id: Date.now() } };
+    case 'LOAD':
+      return { ...a.state, aiMode: s.aiMode };
     case 'PICK_ORB': {
       if (s.orbsTaken.includes(a.id)) return s;
       const revealedIds = a.revealSoul && !s.revealedIds.includes(a.revealSoul) ? [...s.revealedIds, a.revealSoul] : s.revealedIds;
@@ -197,7 +280,7 @@ export function gameReducer(s: GameState, a: Action): GameState {
     case 'TAKE_BRIBE': {
       const soul = currentSoul(s);
       if (!soul?.bribe || s.bribeTaken || s.locked) return s;
-      return { ...s, bribeTaken: true, bribes: s.bribes + 1, coins: s.coins + soul.bribe, dayCoins: s.dayCoins + soul.bribe, chatLog: [...s.chatLog, { role: 'system', text: `봉투를 슬쩍 받았다. (+${soul.bribe}냥)` }] };
+      return { ...s, bribeTaken: true, bribes: s.bribes + 1, coins: s.coins + soul.bribe, dayCoins: s.dayCoins + soul.bribe, chatLog: [...s.chatLog, { role: 'system', text: `봉투를 슬쩍 받았다. (구름 +${soul.bribe})` }] };
     }
     case 'JUDGE': {
       const soul = currentSoul(s);
@@ -208,7 +291,18 @@ export function gameReducer(s: GameState, a: Action): GameState {
       }
       const ok = r.outcome === 'correct' || r.outcome === 'mercy';
       const perfect = ok && !!a.perfect;
-      const coinDelta = ok ? 100 + (perfect ? PERFECT_BONUS : 0) : 0;
+      const lines: RewardLine[] = [];
+      const shown = s.presented.filter((k) => k.startsWith(soul.id + ':')).length;
+      const claims = TRIALS[soul.id]?.claims.length ?? 0;
+      if (ok) {
+        lines.push({ label: r.outcome === 'mercy' ? '사정을 헤아린 판결' : '공정한 판결', amount: 100 });
+        if (r.outcome === 'mercy') lines.push({ label: '억울한 영혼 구제', amount: 40 });
+        if (soul.stain && s.revealed) lines.push({ label: '조작된 기록의 진실 규명', amount: 40 });
+        if (shown > 0) lines.push({ label: `증거 제시 ${shown}건`, amount: shown * 15 });
+        if (perfect) lines.push({ label: '명판결 (도장 타이밍)', amount: PERFECT_BONUS });
+        if (claims > 0 && shown === claims) lines.push({ label: '염라대왕의 특별 구름 · 사건 완전 해결', amount: 60 });
+      }
+      const coinDelta = lines.reduce((x, l) => x + l.amount, 0);
       return {
         ...s,
         locked: true,
@@ -224,11 +318,14 @@ export function gameReducer(s: GameState, a: Action): GameState {
         dayCoins: s.dayCoins + coinDelta,
         perfects: s.perfects + (perfect ? 1 : 0),
         lastResult: { ...r, coinDelta, perfect },
+        lastReward: { lines, total: coinDelta },
+        cloudLog: [...s.cloudLog, ...lines.map((l) => ({ day: s.day, label: `${soul.name}: ${l.label}`, amount: l.amount }))],
+        verdicts: { ...s.verdicts, [soul.id]: { verdict: a.verdict, outcome: r.outcome, day: s.day } },
       };
     }
     case 'NEXT_EXPLORE': {
       if (DAYS[s.day].self || s.idx + 1 >= s.daySouls.length) return gameReducer(s, { type: 'NEXT' });
-      return { ...s, idx: s.idx + 1, screen: 'explore', locked: false, lastResult: undefined, sheet: 'none', chatLog: [] };
+      return { ...s, idx: s.idx + 1, screen: 'explore', map: 'court', locked: false, lastResult: undefined, sheet: 'none', chatLog: [] };
     }
     case 'NEXT': {
       const day = DAYS[s.day];

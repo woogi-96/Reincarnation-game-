@@ -17,6 +17,8 @@ export interface Character {
   update(t: number, dt: number): void;
   headWorld(): THREE.Vector3;
   dispose(): void;
+  /** 이승에서 혼령처럼 빛나는 오라 */
+  setTranslucent?(on: boolean): void;
 }
 
 /** 공통: 얼굴 애니메이션(눈 깜빡임·말하기) 상태 머신 */
@@ -502,8 +504,32 @@ export function buildHuman(look: CharacterLook, seed = 1, chibi = true): Charact
     },
     headWorld() { return headMesh.getWorldPosition(new THREE.Vector3()); },
     dispose() { disposeTree(root); },
+    setTranslucent(on) {
+      let aura = root.getObjectByName('aura') as THREE.Sprite | undefined;
+      if (!aura) {
+        aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: auraTexture(), color: '#a8c8ff', transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+        aura.name = 'aura';
+        aura.scale.set(1.3, 2.4, 1);
+        aura.position.y = 1.1;
+        root.add(aura);
+      }
+      aura.visible = on;
+    },
   };
   return ch;
+}
+
+let auraTex: THREE.Texture | null = null;
+function auraTexture() {
+  if (auraTex) return auraTex;
+  const [c, ctx] = canvas(128, 256);
+  const g = ctx.createRadialGradient(64, 128, 4, 64, 128, 120);
+  g.addColorStop(0, 'rgba(255,255,255,0.9)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 256);
+  auraTex = tex(c);
+  return auraTex;
 }
 
 const extraUpdates = new WeakMap<THREE.Object3D, Character>();

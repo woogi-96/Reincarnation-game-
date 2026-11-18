@@ -15,7 +15,7 @@ export const ENDINGS: Record<EndingType, EndingInfo> = {
     type: 'hell',
     stamp: '地獄',
     title: '지옥 엔딩',
-    body: '도장을 압수당했다. 받아 챙긴 엽전은 저승에서 아무 쓸모가 없었다. 이번엔 당신이 줄을 선다. 창구 너머로, 낯선 심판관이 당신의 카드를 넘긴다.',
+    body: '도장을 압수당했다. 받아 챙긴 구름은 저승에서 아무 쓸모가 없었다. 이번엔 당신이 줄을 선다. 창구 너머로, 낯선 심판관이 당신의 카드를 넘긴다.',
     color: '#c3342b',
   },
   heir: {

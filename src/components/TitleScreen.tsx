@@ -1,9 +1,13 @@
 import { useGame } from '../App';
 import { sfx } from '../audio/sfx';
 import { Btn, Seal } from './common';
+import { loadGame, clearSave } from '../state/save';
+import { DAYS } from '../data/days';
+import { MAP_NAME } from '../data/world';
 
 export function TitleScreen() {
   const { s, dispatch } = useGame();
+  const saved = loadGame();
   return (
     <div className="title-screen">
       <div className="title-logo">
@@ -22,15 +26,22 @@ export function TitleScreen() {
           <br />49일 동안 심판관 알바를 잘 해내면 <b>환생</b>,
           <br />못 하면… <b>영원히 저승 공무원.</b>
         </div>
+        {saved && (
+          <Btn kind="seal" className="btn-xl" onClick={() => { sfx.page(); dispatch({ type: 'LOAD', state: saved.state }); }}>
+            이어하기
+            <small className="cont-meta">{DAYS[saved.state.day]?.label} · {MAP_NAME[saved.state.map] ?? ''}</small>
+          </Btn>
+        )}
         <Btn
-          kind="seal"
-          className="btn-xl"
+          kind={saved ? 'wood' : 'seal'}
+          className={saved ? 'btn-new' : 'btn-xl'}
           onClick={() => {
             sfx.page();
+            clearSave();
             dispatch({ type: 'START' });
           }}
         >
-          출근하기
+          {saved ? '처음부터 출근하기' : '출근하기'}
         </Btn>
         <div className="title-foot">
           <span className={`ai-pill ${s.aiMode}`}>

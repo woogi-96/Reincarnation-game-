@@ -3,9 +3,11 @@ import { useGame } from '../App';
 import { DAYS } from '../data/days';
 import { currentSoul, MAX_QUESTIONS, QUESTION_COST } from '../state/gameReducer';
 import { interrogate } from '../api/interrogate';
+import { EVIDENCE, TRIALS } from '../data/world';
+import { sfx } from '../audio/sfx';
 import { Btn, Portrait } from './common';
 
-function Sheet({ title, children, onClose }: { title: React.ReactNode; children: React.ReactNode; onClose: () => void }) {
+export function Sheet({ title, children, onClose }: { title: React.ReactNode; children: React.ReactNode; onClose: () => void }) {
   return (
     <div className="sheet-layer" onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
@@ -155,6 +157,59 @@ export function RulesSheet({ onClose }: { onClose?: () => void } = {}) {
           {s.day >= 2 && <p className="small">붉은 얼룩 카드는 질문으로 진짜 기록을 확인하세요.</p>}
         </div>
         <p className="small muted">창구에서 규칙서를 보는 동안 타이머가 멈춥니다.</p>
+      </div>
+    </Sheet>
+  );
+}
+
+/** 증거 제시 — 증언(주장)을 고르고 수첩의 증거를 들이민다 */
+export function EvidenceSheet() {
+  const { s, dispatch } = useGame();
+  const soul = currentSoul(s)!;
+  const trial = TRIALS[soul.id];
+  const [claimId, setClaimId] = useState<string | null>(null);
+  const [reply, setReply] = useState<string | null>(null);
+  const mine = EVIDENCE.filter((e) => s.evidence.includes(e.id));
+  const claim = trial?.claims.find((c) => c.id === claimId);
+  return (
+    <Sheet onClose={() => dispatch({ type: 'CLOSE_SHEET' })} title={<b className="rules-title">증거 제시 · {soul.name}</b>}>
+      <div className="rules-body">
+        {!trial && <p className="muted small">이 망자에 대한 이승 증거는 없다. 기록과 심문으로 판단하자.</p>}
+        {trial && (
+          <>
+            <h4 className="ev-h">반박할 증언 고르기</h4>
+            <div className="claims">
+              {trial.claims.map((c) => {
+                const done = s.presented.includes(`${soul.id}:${c.id}`);
+                return (
+                  <button key={c.id} type="button" className={`claim ${claimId === c.id ? 'on' : ''} ${done ? 'done' : ''}`} disabled={done || s.locked} onClick={() => { setClaimId(c.id); setReply(null); }}>
+                    {done ? '✓ ' : ''}{c.text}
+                  </button>
+                );
+              })}
+            </div>
+            {claim && (
+              <>
+                <h4 className="ev-h">제시할 증거 ({mine.length})</h4>
+                {mine.length === 0 && <p className="muted small">수첩이 비어 있다. 이승에서 증거를 모아 와야 한다.</p>}
+                <div className="ev-pick">
+                  {mine.map((e) => (
+                    <button key={e.id} type="button" className="ev-card btnlike" onClick={() => {
+                      const ok = e.id === claim.evidence;
+                      dispatch({ type: 'PRESENT', claimId: claim.id, ok });
+                      setReply(ok ? claim.success[0]?.text ?? '' : trial.wrong[0]?.text ?? '');
+                      if (ok) { sfx.reveal(); setClaimId(null); } else sfx.wrong();
+                    }}>
+                      <span className="ev-mark">證</span>
+                      <div><b>{e.name}</b><p>{e.desc}</p></div>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {reply && <div className="ev-reply">“{reply}”</div>}
+          </>
+        )}
       </div>
     </Sheet>
   );

@@ -431,6 +431,9 @@ export const SELF_BASE: Omit<Soul, 'deeds'> = {
   look: { gender: 'm', age: 'young', skin: SKIN.fair, hair: '#1e1a1c', hairStyle: 'short', outfit: 'judge', color: '#2a2740', accent: '#c9b26a', eyes: 'round', hat: 'jeoseung', pose: 'counter' },
 };
 
+/** 저승 상점 '구름당' 주인 — 구름 할멈 */
+export const MERCHANT_LOOK: import('./types').CharacterLook = { gender: 'f', age: 'old', skin: '#e2c2b0', hair: '#f0ece6', hairStyle: 'bun', outfit: 'hanbok_f', color: '#5a4a8a', accent: '#d9b44a', eyes: 'gentle', blush: true, earrings: true, pose: 'clasp' };
+
 /** 염라대왕·저승 직원(도깨비) 외형 */
 export const YEOMRA_LOOK = { gender: 'm', age: 'old', skin: '#e6b48e', hair: '#1e1a1a', hairStyle: 'short', outfit: 'robe_king', color: '#3a2c5a', accent: '#d9b44a', eyes: 'gentle', brows: 'thick', beard: 'full', mustache: true, build: 1.35, pose: 'arms' } as const;
 

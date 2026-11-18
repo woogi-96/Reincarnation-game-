@@ -2,11 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { useGame } from '../App';
 import { DAYS } from '../data/days';
 import { LOBBY, NPC_TALK, ORBS, ORB_COLOR, COINS, type Line } from '../data/story';
+import { EVIDENCE, LIVING, MAP_NAME, MERCHANT_LINES, type MapId } from '../data/world';
 import { world, type Interactable } from '../three/world';
 import { sfx } from '../audio/sfx';
 import { Btn } from './common';
 import { DialogueBox } from './Dialogue';
 import { RulesSheet } from './Sheets';
+import { NotebookSheet } from './Notebook';
+import { ShopSheet } from './Shop';
+import { DecorateMode } from './Decorate';
 
 /** 가상 조이스틱 (터치·마우스) */
 function Joystick() {
@@ -22,11 +26,7 @@ function Joystick() {
     setKnob({ x: dx, y: dy, on: true });
     world.setMoveInput(dx / R, -dy / R);
   };
-  const end = () => {
-    pid.current = null;
-    setKnob({ x: 0, y: 0, on: false });
-    world.setMoveInput(0, 0);
-  };
+  const end = () => { pid.current = null; setKnob({ x: 0, y: 0, on: false }); world.setMoveInput(0, 0); };
   return (
     <div
       ref={base}
@@ -42,16 +42,19 @@ function Joystick() {
   );
 }
 
+const ACT_ICON: Record<string, string> = { booth: '判', orb: '✦', portal: '門', evidence: '證', merchant: '商', decorate: '飾', roster: '簿' };
+
 export function ExploreScreen() {
   const { s, dispatch } = useGame();
   const [near, setNear] = useState<Interactable | null>(null);
   const [dlg, setDlg] = useState<{ lines: Line[]; title?: string; after?: () => void } | null>(null);
-  const [rules, setRules] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [panel, setPanel] = useState<'none' | 'rules' | 'notebook' | 'shop' | 'decorate'>('none');
+  const [fade, setFade] = useState(false);
   const day = DAYS[s.day];
   const remaining = s.daySouls.slice(s.idx);
   const orbs = ORBS[s.day].filter((o) => !s.orbsTaken.includes(o.id));
-  const coinsLeft = COINS[s.day].filter((_, i) => !s.coinsTaken.includes(`c${s.day}-${i}`)).length;
+  const dayEvidence = EVIDENCE.filter((e) => e.day === s.day);
+  const evLeft = dayEvidence.filter((e) => !s.evidence.includes(e.id));
 
   // 3D 무대 연결
   useEffect(() => {
@@ -59,52 +62,97 @@ export function ExploreScreen() {
     world.onCoin = (id) => { sfx.coin(); dispatch({ type: 'COIN', id, value: 10 }); };
     return () => { world.onNearest = undefined; world.onCoin = undefined; world.setMoveInput(0, 0); };
   }, [dispatch]);
+  useEffect(() => { world.setMap(s.map); }, []);
   useEffect(() => {
     world.setQueue(remaining.map((soul, i) => ({ id: soul.id, look: soul.look, seed: s.idx + i + s.day * 7 })));
+    world.setMap(world.mapId);
   }, [s.idx, s.day, s.daySouls]);
-  useEffect(() => {
-    world.setOrbs(orbs.map((o) => ({ id: o.id, x: o.x, z: o.z, color: ORB_COLOR[o.kind] })));
-  }, [s.orbsTaken.length, s.day]);
-  useEffect(() => {
-    world.setCoins(COINS[s.day].map(([x, z], i) => ({ id: `c${s.day}-${i}`, x, z })).filter((c) => !s.coinsTaken.includes(c.id)));
-  }, [s.day]);
+  useEffect(() => { world.setOrbs(orbs.map((o) => ({ id: o.id, x: o.x, z: o.z, color: ORB_COLOR[o.kind] }))); }, [s.orbsTaken.length, s.day]);
+  useEffect(() => { world.setCoins(COINS[s.day].map(([x, z], i) => ({ id: `c${s.day}-${i}`, x, z })).filter((c) => !s.coinsTaken.includes(c.id))); }, [s.day]);
+  useEffect(() => { world.setEvidence(evLeft.map((e) => ({ id: e.id, x: e.x, z: e.z }))); }, [s.evidence.length, s.day]);
+  useEffect(() => { world.syncDecor(s.placements); }, [s.placements]);
+
+  const goMap = (id: string) => {
+    const pt = world.portalTarget(id);
+    if (!pt) return;
+    sfx.page();
+    setFade(true);
+    setTimeout(() => {
+      world.setMap(pt.to, pt.spawn);
+      dispatch({ type: 'MOVE_MAP', map: pt.to as MapId });
+      setTimeout(() => setFade(false), 120);
+    }, 380);
+  };
 
   const interact = () => {
-    if (!near || dlg) return;
+    if (!near || dlg || panel !== 'none') return;
     sfx.click();
-    if (near.kind === 'booth') {
-      if (remaining.length === 0) return;
-      sfx.page();
-      dispatch({ type: 'SIT' });
-      return;
+    switch (near.kind) {
+      case 'portal':
+        goMap(near.id);
+        return;
+      case 'booth':
+        if (remaining.length === 0) return;
+        sfx.page();
+        dispatch({ type: 'SIT' });
+        return;
+      case 'decorate':
+        setPanel('decorate');
+        return;
+      case 'merchant': {
+        const owned = Object.values(s.inventory).reduce((a, b) => a + b, 0) + s.placements.length;
+        setDlg({ lines: MERCHANT_LINES(s.day, owned), after: () => setPanel('shop') });
+        return;
+      }
+      case 'roster': {
+        const lines: Line[] = remaining.length
+          ? [{ who: 'staff', text: `오늘 접수된 망자는 ${remaining.length}명이에요: ${remaining.map((r) => r.name).join(', ')}.` }, { who: 'staff', text: '심판은 왼쪽 안쪽 "공정당" 재판장의 판결석에서 해요. 이승 조사가 남았으면 관문으로 내려가 보세요!' }]
+          : [{ who: 'staff', text: '오늘 접수는 끝났어요! 상점이나 재판장 꾸미기를 해 보세요.' }];
+        setDlg({ lines });
+        return;
+      }
+      case 'evidence': {
+        const ev = EVIDENCE.find((e) => e.id === near.id);
+        if (!ev) return;
+        sfx.reveal();
+        setDlg({ title: `證 ${ev.name}`, lines: ev.find, after: () => dispatch({ type: 'COLLECT', id: ev.id }) });
+        return;
+      }
+      case 'living': {
+        const n = LIVING.find((k) => k.id === near.id);
+        if (n) setDlg({ lines: n.lines(s.day) });
+        return;
+      }
+      case 'orb': {
+        const o = ORBS[s.day].find((k) => k.id === near.id);
+        if (!o) return;
+        sfx.reveal();
+        setDlg({
+          title: `✦ ${o.title}`,
+          lines: o.lines,
+          after: () => {
+            dispatch({ type: 'PICK_ORB', id: o.id, revealSoul: o.kind === 'reveal' ? o.soulId : undefined });
+            if (o.kind === 'reveal') dispatch({ type: 'TOAST', text: '진실을 알아냈다! 재판장에서 이 망자의 진짜 기록이 보입니다.' });
+          },
+        });
+        return;
+      }
+      case 'soul': {
+        const soul = s.daySouls.find((k) => k.id === near.id);
+        const lines: Line[] = soul?.self ? [{ who: 'me', text: '…줄 맨 앞에 서 있는 건, 나잖아.' }, { who: 'me', text: '창백한 얼굴. 넥타이도 못 푼 채로. 정말 열심히도 살았네.' }] : LOBBY[near.id] ?? (soul ? [{ who: soul.id, text: soul.words }] : []);
+        setDlg({ lines });
+        return;
+      }
+      default: {
+        const who = near.kind as 'yeomra' | 'staff' | 'ghost';
+        setDlg({ lines: NPC_TALK[who]?.[s.day] ?? NPC_TALK[who]?.[0] ?? [] });
+      }
     }
-    if (near.kind === 'orb') {
-      const o = ORBS[s.day].find((k) => k.id === near.id);
-      if (!o) return;
-      sfx.reveal();
-      setDlg({
-        title: `✦ ${o.title}`,
-        lines: o.lines,
-        after: () => {
-          dispatch({ type: 'PICK_ORB', id: o.id, revealSoul: o.kind === 'reveal' ? o.soulId : undefined });
-          if (o.kind === 'reveal') { setToast('진실을 알아냈다! 창구에서 이 망자의 진짜 기록이 보입니다.'); setTimeout(() => setToast(null), 3200); }
-        },
-      });
-      return;
-    }
-    if (near.kind === 'soul') {
-      const soul = s.daySouls.find((k) => k.id === near.id);
-      const lines = soul?.self ? [{ who: 'me', text: '…줄 맨 앞에 서 있는 건, 나잖아.' }, { who: 'me', text: '창백한 얼굴. 넥타이도 못 푼 채로. 정말 열심히도 살았네.' }] : LOBBY[near.id] ?? (soul ? [{ who: soul.id, text: soul.words }] : []);
-      setDlg({ lines });
-      return;
-    }
-    const who = near.kind as 'yeomra' | 'staff' | 'ghost';
-    setDlg({ lines: NPC_TALK[who][s.day] ?? NPC_TALK[who][0] });
   };
   const interactRef = useRef(interact);
   interactRef.current = interact;
 
-  // 키보드 (WASD / 방향키 / E·Space)
+  // 키보드 (WASD / 방향키 / E·Space / J 수첩)
   useEffect(() => {
     const keys = new Set<string>();
     const sync = () => {
@@ -113,9 +161,12 @@ export function ExploreScreen() {
       world.setMoveInput(x, y);
     };
     const down = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { keys.add(k); sync(); e.preventDefault(); }
       if ((k === 'e' || k === ' ' || k === 'enter') && !e.repeat) { e.preventDefault(); interactRef.current(); }
+      if (k === 'j' && !e.repeat) setPanel((p) => (p === 'notebook' ? 'none' : 'notebook'));
+      if (k === 'escape') setPanel('none');
     };
     const up = (e: KeyboardEvent) => { keys.delete(e.key.toLowerCase()); sync(); };
     window.addEventListener('keydown', down);
@@ -123,61 +174,60 @@ export function ExploreScreen() {
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
   }, []);
 
-  const objective = remaining.length === 0
-    ? '오늘 손님을 모두 심판했다.'
-    : day.self
-      ? orbs.length > 0 ? `흩어진 내 기억을 찾자 (남은 구슬 ${orbs.length}개)` : '창구에 앉아 마지막 손님을 맞이하자'
-      : `창구에 앉아 심판을 시작하자 · 남은 손님 ${remaining.length}명`;
+  let objective = '';
+  if (remaining.length === 0) objective = '오늘 손님을 모두 심판했다. 상점·꾸미기 후 염라대왕께 보고하자.';
+  else if (s.map === 'iseung') objective = evLeft.length > 0 ? `이승 조사: 망자들의 흔적을 찾자 (남은 단서 ${evLeft.length}개)` : '조사 완료! 골목 끝 보라색 문으로 저승에 돌아가자.';
+  else if (s.map === 'jeoseung') objective = day.self && orbs.length > 0 ? `흩어진 내 기억을 찾자 (남은 구슬 ${orbs.length}개)` : evLeft.length > 0 ? `관문으로 이승에 내려가 조사하거나, 공정당(재판장)에서 심판하자 · 손님 ${remaining.length}명` : `공정당(재판장) 판결석에서 심판하자 · 남은 손님 ${remaining.length}명`;
+  else if (s.map === 'court') objective = `판결석에 앉아 심판을 시작하자 · 남은 손님 ${remaining.length}명`;
+  else objective = '구름으로 재판장을 꾸밀 물건을 사 보자.';
+
+  if (panel === 'decorate') return <DecorateMode onClose={() => setPanel('none')} />;
 
   return (
     <div className="explore">
       <div className="hud">
         <div className="hud-day">
           <b>{day.label}</b>
-          <span>저승 관청 마당</span>
+          <span>{MAP_NAME[s.map]}</span>
         </div>
         <div className="hud-coins">
-          <i className="coin" aria-hidden="true" />
+          <i className="cloud-ico" aria-hidden="true" />
           <b>{s.coins.toLocaleString()}</b>
-          <span>냥</span>
+          <span>구름</span>
         </div>
       </div>
       <div className="objective">
         <span className="obj-mark">目標</span>
         <p>{objective}</p>
         <small>
-          {orbs.length > 0 && <>✦ 기억 구슬 {orbs.length} · </>}엽전 {coinsLeft}
+          증거 {s.evidence.filter((id) => dayEvidence.some((e) => e.id === id)).length}/{dayEvidence.length}
+          {orbs.length > 0 && <> · ✦ 기억 구슬 {orbs.length}</>} · 손님 {remaining.length}
         </small>
       </div>
-      {toast && <div className="toast">{toast}</div>}
       <div className="explore-spacer" />
       <div className="explore-controls">
         <Joystick />
         <div className="explore-right">
-          <Btn kind="wood" className="rules-mini" onClick={() => setRules(true)}>📜 규칙서</Btn>
+          <div className="mini-row">
+            <Btn kind="wood" className="rules-mini" onClick={() => setPanel('notebook')}>수첩</Btn>
+            <Btn kind="wood" className="rules-mini" onClick={() => setPanel('rules')}>규칙서</Btn>
+          </div>
           <button
             type="button"
-            className={`act ${near ? 'ready' : ''} ${near?.kind === 'booth' ? 'booth' : ''} ${near?.kind === 'orb' ? 'orb' : ''}`}
+            className={`act ${near ? 'ready' : ''} ${near ? `k-${near.kind}` : ''}`}
             disabled={!near || (near.kind === 'booth' && remaining.length === 0)}
             onClick={interact}
           >
-            <span className="act-icon">{near?.kind === 'booth' ? '印' : near?.kind === 'orb' ? '✦' : near ? '話' : '·'}</span>
+            <span className="act-icon">{near ? ACT_ICON[near.kind] ?? '話' : '·'}</span>
             <span className="act-label">{near ? (near.kind === 'booth' && remaining.length === 0 ? '손님 없음' : near.label) : '가까이 가기'}</span>
           </button>
         </div>
       </div>
-      {dlg && (
-        <DialogueBox
-          lines={dlg.lines}
-          title={dlg.title}
-          onDone={() => { const a = dlg.after; setDlg(null); a?.(); }}
-        />
-      )}
-      {rules && <RulesOverlay onClose={() => setRules(false)} />}
+      {dlg && <DialogueBox lines={dlg.lines} title={dlg.title} onDone={() => { const a = dlg.after; setDlg(null); a?.(); }} />}
+      {panel === 'rules' && <RulesSheet onClose={() => setPanel('none')} />}
+      {panel === 'notebook' && <NotebookSheet onClose={() => setPanel('none')} />}
+      {panel === 'shop' && <ShopSheet onClose={() => setPanel('none')} />}
+      {fade && <div className="map-fade" />}
     </div>
   );
-}
-
-function RulesOverlay({ onClose }: { onClose: () => void }) {
-  return <RulesSheet onClose={onClose} />;
 }

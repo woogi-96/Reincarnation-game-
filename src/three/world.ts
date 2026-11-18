@@ -5,15 +5,18 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { CharacterLook, Verdict } from '../data/types';
-import { YEOMRA_LOOK } from '../data/days';
+import { MERCHANT_LOOK, YEOMRA_LOOK } from '../data/days';
 import { buildBlossomTree, buildBooth, buildGate, buildHall, buildLantern, buildStoneLantern, buildThrone } from './architecture';
+import { animateItem, buildCourt, buildDoorway, buildIseung, buildItem, buildShop } from './maps';
+import { LIVING, SETS, SHOP } from '../data/world';
 import { buildDokkaebi, buildGhost, buildHuman, buildYeomra, type Character } from './character';
 import type { Expression } from './face';
 import { mesh, toon } from './materials';
 import { PaintShader } from './post';
 import { canvas, hanjiTexture, irworobongdoTexture, mountainTexture, paperGrainTexture, rng, skyTexture, softSprite, stoneTexture, tex } from './textures';
 
-export type ShotName = 'title' | 'memo' | 'play' | 'dayEnd' | 'ending' | 'explore';
+export type ShotName = 'title' | 'memo' | 'play' | 'dayEnd' | 'ending' | 'explore' | 'decorate';
+export type MapKey = 'iseung' | 'jeoseung' | 'court' | 'shop';
 export type Mood = 'night' | 'dawn' | 'hell' | 'gray';
 
 interface Shot { pos: THREE.Vector3; target: THREE.Vector3; fov: number; centerY: number }
@@ -21,6 +24,8 @@ interface Shot { pos: THREE.Vector3; target: THREE.Vector3; fov: number; centerY
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 const THRONE_POS = V(-7.5, 0, -2.5);
+export const COURT = V(60, 0, 0);
+const ORIGIN: Record<MapKey, THREE.Vector3> = { jeoseung: V(0, 0, 0), court: COURT, shop: V(120, 0, 0), iseung: V(200, 0, 0) };
 /** SD 망자가 창구 카운터 위로 보이도록 서는 발판 높이 */
 const BOOTH_STEP = 0.3;
 
@@ -41,8 +46,10 @@ function shotFor(name: ShotName, aspect: number): Shot {
         : { pos: V(-3.6, 2.0, -1.6), target: V(-7.5, 1.8, -2.5), fov: 40, centerY: 0.5 };
     case 'play':
       return portrait
-        ? { pos: V(0, 1.6, 1.6), target: V(0, 1.47, 0), fov: 56, centerY: 0.26 }
-        : { pos: V(0, 1.5, 2.3), target: V(0, 1.3, 0), fov: 38, centerY: 0.5 };
+        ? { pos: V(0, 1.6, 1.6).add(COURT), target: V(0, 1.47, 0).add(COURT), fov: 56, centerY: 0.26 }
+        : { pos: V(0, 1.6, 2.6).add(COURT), target: V(0, 1.4, 0).add(COURT), fov: 42, centerY: 0.5 };
+    case 'decorate':
+      return { pos: V(0, portrait ? 11.5 : 9, portrait ? 6.5 : 7.5).add(COURT), target: V(0, 0, -1.2).add(COURT), fov: portrait ? 60 : 50, centerY: portrait ? 0.42 : 0.5 };
     case 'explore':
       return { pos: V(0, 4, 6), target: V(0, 1, 0), fov: portrait ? 58 : 48, centerY: portrait ? 0.42 : 0.5 };
     case 'ending':
@@ -54,26 +61,38 @@ function shotFor(name: ShotName, aspect: number): Shot {
 
 interface Effect { update(t: number, dt: number): boolean; kill?: () => void }
 
-export type InteractKind = 'soul' | 'orb' | 'booth' | 'yeomra' | 'staff' | 'ghost';
+export type InteractKind = 'soul' | 'orb' | 'booth' | 'yeomra' | 'staff' | 'ghost' | 'portal' | 'roster' | 'decorate' | 'merchant' | 'living' | 'evidence';
 export interface Interactable { id: string; kind: InteractKind; label: string; x: number; z: number; r: number }
 export interface OrbSpec { id: string; x: number; z: number; color: string }
 export interface CoinSpec { id: string; x: number; z: number }
 
-/** 탐색 가능 구역과 장애물 (마당) */
-const BOUNDS = { x0: -8.6, x1: 6.8, z0: -8.1, z1: 2.7 };
-const RECTS: [number, number, number, number][] = [
-  [-1.4, 0.12, 1.4, 0.82], // 창구 카운터
-  [-9.4, -3.9, -5.85, -1.15], // 염라 집무석
-];
-const CIRCLES: [number, number, number][] = [
-  ...[-2.5, -6.7].flatMap((z) => [[-2.6, z, 0.45], [2.6, z, 0.45]] as [number, number, number][]),
-  [5.5, -6, 0.6],
+/** 맵별 이동 구역·장애물 (맵 원점 기준 좌표) */
+interface MapDefT { bounds: { x0: number; x1: number; z0: number; z1: number }; rects: [number, number, number, number][]; circles: [number, number, number][] }
+const MAP_DEF: Record<MapKey, MapDefT> = {
+  jeoseung: {
+    bounds: { x0: -8.6, x1: 6.8, z0: -8.1, z1: 2.7 },
+    rects: [[-1.4, 0.12, 1.4, 0.82], [-9.4, -3.9, -5.85, -1.15]],
+    circles: [...[-2.5, -6.7].flatMap((z) => [[-2.6, z, 0.45], [2.6, z, 0.45]] as [number, number, number][]), [5.5, -6, 0.6]],
+  },
+  court: { bounds: { x0: -6.0, x1: 6.0, z0: -5.3, z1: 4.6 }, rects: [[-1.4, 0.12, 1.4, 0.82]], circles: [] },
+  shop: { bounds: { x0: -5.0, x1: 5.0, z0: -4.1, z1: 3.8 }, rects: [[-1.8, -2.7, 1.8, -1.7], [-4.6, -5.0, -1.8, -4.1], [1.8, -5.0, 4.6, -4.1]], circles: [] },
+  iseung: { bounds: { x0: -11.4, x1: 11.4, z0: -3.4, z1: 3.8 }, rects: [[-4.35, -3.7, -3.45, -2.9], [5.7, 2.9, 7.5, 3.5]], circles: [[-9, -2.2, 0.2], [-3, 2.2, 0.2], [3, -2.2, 0.2], [9, 2.2, 0.2], [-0.6, 3.6, 0.5]] },
+};
+/** 맵 이동 관문 (맵 원점 기준) */
+const PORTALS: { map: MapKey; id: string; label: string; x: number; z: number; r: number; to: MapKey; spawn: [number, number, number] }[] = [
+  { map: 'jeoseung', id: 'to-iseung', label: '이승으로 내려가기', x: 0, z: -7.6, r: 1.3, to: 'iseung', spawn: [-9.6, 0.2, Math.PI / 2] },
+  { map: 'jeoseung', id: 'to-shop', label: '구름당(상점) 들어가기', x: 6.4, z: -3.5, r: 1.1, to: 'shop', spawn: [0, 3.0, Math.PI] },
+  { map: 'jeoseung', id: 'to-court', label: '나의 재판장 들어가기', x: -8.2, z: -6.4, r: 1.1, to: 'court', spawn: [4.2, 3.8, Math.PI] },
+  { map: 'iseung', id: 'to-jeo-1', label: '저승으로 돌아가기', x: -10.8, z: 0.2, r: 1.4, to: 'jeoseung', spawn: [0, -6.8, Math.PI] },
+  { map: 'shop', id: 'to-jeo-2', label: '마당으로 나가기', x: 0, z: 3.6, r: 1.0, to: 'jeoseung', spawn: [5.6, -3.5, -Math.PI / 2] },
+  { map: 'court', id: 'to-jeo-3', label: '마당으로 나가기', x: 4.5, z: 4.4, r: 1.1, to: 'jeoseung', spawn: [-7.4, -6.0, Math.PI / 2] },
 ];
 const SEAT = V(0, 0, 1.35);
 
 export class World {
   renderer!: THREE.WebGLRenderer;
   scene = new THREE.Scene();
+  jeo = new THREE.Group();
   camera = new THREE.PerspectiveCamera(45, 1, 0.05, 400);
   composer!: EffectComposer;
   paint!: ShaderPass;
@@ -121,12 +140,14 @@ export class World {
     this.renderer = r;
 
     this.scene.fog = new THREE.FogExp2('#3d2c5c', 0.028);
+    this.scene.add(this.jeo);
     this.buildLights();
     this.buildSky();
     this.buildLand();
     this.buildArchitecture();
     this.buildCast();
     this.buildParticles();
+    this.buildMaps();
 
     this.composer = new EffectComposer(r);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -176,7 +197,7 @@ export class World {
     const warm = (x: number, y: number, z: number, i = 4, d = 7) => {
       const l = new THREE.PointLight('#ffb070', i, d, 1.6);
       l.position.set(x, y, z);
-      this.scene.add(l);
+      this.jeo.add(l);
       this.lanternLights.push(l);
       return l;
     };
@@ -186,7 +207,7 @@ export class World {
     warm(-5.6, 2.4, -2.0, 5, 6); // 집무석
     const fill = new THREE.PointLight('#ffe2c8', 1.6, 5, 1.4);
     fill.position.set(-5.6, 2.2, -3.2);
-    this.scene.add(fill);
+    this.jeo.add(fill);
   }
 
   buildSky() {
@@ -241,81 +262,81 @@ export class World {
       m.position.y = h / 2 - 3;
       m.rotation.y = Math.PI * 0.5;
       m.renderOrder = -10 + i;
-      this.scene.add(m);
+      this.jeo.add(m);
     });
     // 마당
     const ground = mesh(new THREE.CircleGeometry(60, 48), toon('#ffffff', { map: stoneTexture() }), { rot: [-Math.PI / 2, 0, 0], noOutline: true });
-    this.scene.add(ground);
+    this.jeo.add(ground);
     // 안개 바다 (먼 곳)
     const seaT = mountainTexture('#cbb6dc', 21, 12);
     const sea = new THREE.Mesh(new THREE.CylinderGeometry(55, 55, 10, 48, 1, true), new THREE.MeshBasicMaterial({ map: seaT, transparent: true, side: THREE.BackSide, opacity: 0.55, depthWrite: false }));
     sea.position.y = 1;
-    this.scene.add(sea);
+    this.jeo.add(sea);
   }
 
   buildArchitecture() {
     // 정전
     const main = buildHall({ bays: 5, bayW: 2.2, depth: 4.2, colH: 3.6, roofH: 2.4, plaque: '閻羅殿', base: 1.0 });
     main.position.set(0, 0, -24);
-    this.scene.add(main);
+    this.jeo.add(main);
     for (const s of [-1, 1]) {
       const side = buildHall({ bays: 3, bayW: 2.0, depth: 3, colH: 2.8, roofH: 1.6 });
       side.position.set(s * 11, 0, -15);
       side.rotation.y = -s * Math.PI / 2;
-      this.scene.add(side);
+      this.jeo.add(side);
     }
     // 관문
     const gate = buildGate();
     gate.position.set(0, 0, -9);
-    this.scene.add(gate);
+    this.jeo.add(gate);
     for (const s of [-1, 1]) {
       const l = buildLantern(1.4);
       l.position.set(s * 1.25, 3.0, -7.85);
       l.userData.swing = s;
-      this.scene.add(l);
+      this.jeo.add(l);
       this.ambientLanterns.push(l);
     }
     // 석등 길
     for (let i = 0; i < 4; i++) for (const s of [-1, 1]) {
       const sl = buildStoneLantern();
       sl.position.set(s * 2.6, 0, -2.5 - i * 4.2);
-      this.scene.add(sl);
+      this.jeo.add(sl);
     }
     // 줄에 매단 초롱
     for (let i = 0; i < 7; i++) {
       const l = buildLantern(0.7, i % 2 ? '#e0582e' : '#d8432e');
       l.position.set(-3 + i, 4.3 - Math.sin((i / 6) * Math.PI) * 0.6, -6);
       l.userData.swing = i;
-      this.scene.add(l);
+      this.jeo.add(l);
       this.ambientLanterns.push(l);
     }
     // 창구
     const booth = buildBooth();
-    this.scene.add(booth.group);
+    this.jeo.add(booth.group);
     this.boothStamp = booth.stamp;
     this.boothUpper = booth.upper;
     const bl = buildLantern(0.85);
     bl.position.set(1.05, 2.05, 0.7);
     bl.userData.swing = 3;
-    this.scene.add(bl);
+    this.jeo.add(bl);
     this.boothLantern = bl;
     this.ambientLanterns.push(bl);
     // 매화
     const t1 = buildBlossomTree(3);
     t1.position.set(5.5, 0, -6);
-    this.scene.add(t1);
+    this.jeo.add(t1);
     const t2 = buildBlossomTree(8);
     t2.position.set(-5.2, 0, -10);
     t2.scale.setScalar(0.9);
-    this.scene.add(t2);
+    this.jeo.add(t2);
     // 염라 집무석
     const throne = buildThrone(irworobongdoTexture());
     throne.position.copy(THRONE_POS);
     throne.rotation.y = Math.PI / 2;
-    this.scene.add(throne);
+    this.jeo.add(throne);
     const tl = buildLantern(0.9);
     tl.position.set(THRONE_POS.x + 1.2, 2.5, THRONE_POS.z + 1.3);
-    this.scene.add(tl);
+    this.jeo.add(tl);
     this.ambientLanterns.push(tl);
   }
   ambientLanterns: THREE.Group[] = [];
@@ -326,13 +347,13 @@ export class World {
     this.yeomra = buildYeomra(YEOMRA_LOOK as unknown as CharacterLook);
     this.yeomra.root.position.set(THRONE_POS.x - 0.2, 0.4, THRONE_POS.z);
     this.yeomra.root.rotation.y = Math.PI / 2;
-    this.scene.add(this.yeomra.root);
+    this.jeo.add(this.yeomra.root);
     this.ambient.push(this.yeomra);
 
     this.staff = buildDokkaebi();
     this.staff.root.position.set(THRONE_POS.x + 1.0, 0.4, THRONE_POS.z - 1.15);
     this.staff.root.rotation.y = Math.PI / 2 - 0.5;
-    this.scene.add(this.staff.root);
+    this.jeo.add(this.staff.root);
     this.ambient.push(this.staff);
 
     // 유령들
@@ -345,7 +366,7 @@ export class World {
     ];
     paths.forEach((p, i) => {
       const g = buildGhost(i, i === 1 ? 1.4 : 1.0 + (i % 3) * 0.15);
-      this.scene.add(g.root);
+      this.jeo.add(g.root);
       this.ghosts.push({ ch: g, path: p });
     });
     // 타이틀용 도장 든 유령
@@ -356,7 +377,7 @@ export class World {
     st.position.set(0.2, -0.05, 0.12);
     st.rotation.z = -0.5;
     stampGhost.root.add(st);
-    this.scene.add(stampGhost.root);
+    this.jeo.add(stampGhost.root);
     this.ghosts.push({ ch: stampGhost, path: (t) => V(0.75, 1.55 + Math.sin(t * 1.6) * 0.08, -4.6) });
   }
 
@@ -369,14 +390,14 @@ export class World {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.userData.base = pos.slice();
     this.fireflies = new THREE.Points(geo, new THREE.PointsMaterial({ map: softSprite('dot'), color: '#ffd28a', size: 0.12, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    this.scene.add(this.fireflies);
+    this.jeo.add(this.fireflies);
     const mt = softSprite('mist');
     for (let i = 0; i < 22; i++) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: mt, color: '#cdb8e8', transparent: true, opacity: 0.28, depthWrite: false }));
       s.position.set((r() - 0.5) * 24, 0.4 + r() * 0.8, -r() * 24 - 1);
       s.scale.set(5 + r() * 4, 1.6 + r(), 1);
       s.userData.v = 0.1 + r() * 0.2;
-      this.scene.add(s);
+      this.jeo.add(s);
       this.mist.push(s);
     }
   }
@@ -406,6 +427,8 @@ export class World {
   setShot(name: ShotName, instant = false) {
     this.shotName = name;
     this.setExploreActive(name === 'explore');
+    this.applyMapVisibility(name === 'play' || name === 'decorate' ? 'court' : name === 'explore' ? this.mapId : 'jeoseung');
+    if (name === 'explore') this.setMap(this.mapId);
     const s = name === 'play' ? this.shotPlay() : shotFor(name, this.aspect());
     if (instant) {
       this.applyCam(s);
@@ -446,7 +469,7 @@ export class World {
       this.soul.dispose();
     }
     const ch = buildHuman(look, seed);
-    ch.root.position.set(2.4, BOOTH_STEP, 0);
+    ch.root.position.set(2.4, BOOTH_STEP, 0).add(COURT);
     this.scene.add(ch.root);
     this.soul = ch;
     this.soulState = { mode: 'enter', t: 0 };
@@ -552,7 +575,7 @@ export class World {
   setExploreActive(on: boolean) {
     if (this.player) this.player.root.visible = on;
     if (this.boothUpper) { this.boothUpper.visible = !on; this.boothLantern.visible = !on; }
-    this.queue.forEach((q) => (q.ch.root.visible = on));
+    this.queue.forEach((q) => (q.ch.root.visible = on && this.mapId === 'jeoseung'));
     if (!on) { this.moveInput = { x: 0, y: 0 }; this.setNearest(null); }
   }
 
@@ -656,21 +679,29 @@ export class World {
     this.onNearest?.(it);
   }
 
-  collide(p: THREE.Vector3) {
+  collide(pw: THREE.Vector3) {
     const R = 0.3;
-    p.x = THREE.MathUtils.clamp(p.x, BOUNDS.x0, BOUNDS.x1);
-    p.z = THREE.MathUtils.clamp(p.z, BOUNDS.z0, BOUNDS.z1);
-    for (const [x0, z0, x1, z1] of RECTS) {
+    const o = ORIGIN[this.mapId];
+    const def = MAP_DEF[this.mapId];
+    const p = pw.clone().sub(o);
+    p.x = THREE.MathUtils.clamp(p.x, def.bounds.x0, def.bounds.x1);
+    p.z = THREE.MathUtils.clamp(p.z, def.bounds.z0, def.bounds.z1);
+    const extraCircles: [number, number, number][] = this.mapId === 'jeoseung'
+      ? this.queue.map((q) => [q.ch.root.position.x, q.ch.root.position.z, 0.28])
+      : this.mapId === 'iseung' ? this.livingChars.map((c) => [c.root.position.x - o.x, c.root.position.z - o.z, 0.3])
+      : this.mapId === 'court' ? this.decorList.map((d) => [d.x, d.z, d.r * 0.8]) : [];
+    for (const [x0, z0, x1, z1] of def.rects) {
       if (p.x > x0 - R && p.x < x1 + R && p.z > z0 - R && p.z < z1 + R) {
         const dl = p.x - (x0 - R), dr = x1 + R - p.x, dt = p.z - (z0 - R), db = z1 + R - p.z;
         const m = Math.min(dl, dr, dt, db);
         if (m === dl) p.x = x0 - R; else if (m === dr) p.x = x1 + R; else if (m === dt) p.z = z0 - R; else p.z = z1 + R;
       }
     }
-    for (const [cx, cz, r] of [...CIRCLES, ...this.queue.map((q) => [q.ch.root.position.x, q.ch.root.position.z, 0.28] as [number, number, number])]) {
+    for (const [cx, cz, r] of [...def.circles, ...extraCircles]) {
       const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz), m = r + R;
       if (d < m && d > 1e-4) { p.x = cx + (dx / d) * m; p.z = cz + (dz / d) * m; }
     }
+    pw.copy(p.add(o));
   }
 
   updateExplore(t: number, dt: number) {
@@ -695,6 +726,13 @@ export class World {
     root.rotation.z = moving ? Math.sin(this.walkPhase) * 0.05 : 0;
     pl.update(t, dt);
 
+    this.livingChars.forEach((c) => {
+      const dx = root.position.x - c.root.position.x, dz = root.position.z - c.root.position.z;
+      const want = Math.hypot(dx, dz) < 2.4 ? Math.atan2(dx, dz) : (c.root.userData.face as number);
+      c.root.rotation.y += (want - c.root.rotation.y) * Math.min(1, dt * 5);
+      c.update(t, dt);
+    });
+    this.evidenceObjs.forEach((g, id) => { g.rotation.y = t * 1.5; g.position.y = 0.6 + Math.sin(t * 2.4 + id.length) * 0.06; });
     // 망자들은 가까이 오면 플레이어를 바라본다
     this.queue.forEach((q) => {
       const dx = root.position.x - q.ch.root.position.x, dz = root.position.z - q.ch.root.position.z;
@@ -714,16 +752,28 @@ export class World {
         this.onCoin?.(id);
       }
     }
-    // 가장 가까운 상호작용 대상
-    const ghost = this.ghosts[4]?.ch.root.position;
-    const all: Interactable[] = [
-      ...this.queue.map((q, i) => ({ id: q.id, kind: 'soul' as const, label: i === 0 ? '말 걸기 (첫 번째 손님)' : '말 걸기', x: q.ch.root.position.x, z: q.ch.root.position.z, r: 1.05 })),
-      ...[...this.orbObjs].map(([id, g]) => ({ id, kind: 'orb' as const, label: '기억 구슬 줍기', x: g.position.x, z: g.position.z, r: 0.95 })),
-      { id: 'booth', kind: 'booth', label: '창구에 앉기', x: SEAT.x, z: SEAT.z, r: 1.4 },
-      { id: 'yeomra', kind: 'yeomra', label: '염라대왕께 말 걸기', x: -5.5, z: -2.5, r: 1.2 },
-      { id: 'staff', kind: 'staff', label: '깨비에게 말 걸기', x: -5.9, z: -4.3, r: 1.1 },
-      ...(ghost ? [{ id: 'ghost', kind: 'ghost' as const, label: '유령에게 말 걸기', x: ghost.x, z: ghost.z, r: 1.2 }] : []),
-    ];
+    // 가장 가까운 상호작용 대상 (맵별)
+    const o = ORIGIN[this.mapId];
+    const all: Interactable[] = PORTALS.filter((pt) => pt.map === this.mapId).map((pt) => ({ id: pt.id, kind: 'portal' as const, label: pt.label, x: pt.x + o.x, z: pt.z + o.z, r: pt.r }));
+    if (this.mapId === 'jeoseung') {
+      const ghost = this.ghosts[4]?.ch.root.position;
+      all.push(
+        ...this.queue.map((q, i) => ({ id: q.id, kind: 'soul' as const, label: i === 0 ? '말 걸기 (첫 번째 손님)' : '말 걸기', x: q.ch.root.position.x, z: q.ch.root.position.z, r: 1.05 })),
+        ...[...this.orbObjs].map(([id, g]) => ({ id, kind: 'orb' as const, label: '기억 구슬 줍기', x: g.position.x, z: g.position.z, r: 0.95 })),
+        { id: 'roster', kind: 'roster', label: '접수 명단 보기', x: 0, z: 1.35, r: 1.3 },
+        { id: 'yeomra', kind: 'yeomra', label: '염라대왕께 말 걸기', x: -5.5, z: -2.5, r: 1.2 },
+        { id: 'staff', kind: 'staff', label: '깨비에게 말 걸기', x: -5.9, z: -4.3, r: 1.1 },
+        ...(ghost ? [{ id: 'ghost', kind: 'ghost' as const, label: '유령에게 말 걸기', x: ghost.x, z: ghost.z, r: 1.2 }] : []),
+      );
+    } else if (this.mapId === 'court') {
+      all.push({ id: 'booth', kind: 'booth', label: '판결석에 앉기', x: SEAT.x + o.x, z: SEAT.z + o.z, r: 1.4 });
+      all.push({ id: 'decorate', kind: 'decorate', label: '재판장 꾸미기', x: -4.6 + o.x, z: 3.6 + o.z, r: 1.2 });
+    } else if (this.mapId === 'shop') {
+      all.push({ id: 'merchant', kind: 'merchant', label: '구름 할멈과 거래하기', x: o.x, z: -1.2 + o.z, r: 1.3 });
+    } else if (this.mapId === 'iseung') {
+      all.push(...this.livingChars.map((c) => ({ id: c.root.userData.npcId as string, kind: 'living' as const, label: `${c.root.userData.npcName}에게 말 걸기`, x: c.root.position.x, z: c.root.position.z, r: 1.15 })));
+      all.push(...[...this.evidenceObjs].map(([id, g]) => ({ id, kind: 'evidence' as const, label: '조사하기', x: g.position.x + o.x, z: g.position.z + o.z, r: 1.0 })));
+    }
     let best: Interactable | null = null, bd = Infinity;
     for (const it of all) {
       const d = Math.hypot(it.x - root.position.x, it.z - root.position.z);
@@ -733,13 +783,233 @@ export class World {
     this.setNearest(best);
   }
 
+  // ───────────── 맵 · 이승 · 재판장 · 상점 ─────────────
+  mapId: MapKey = 'jeoseung';
+  mapGroups = {} as Record<MapKey, THREE.Group>;
+  livingChars: Character[] = [];
+  evidenceObjs = new Map<string, THREE.Group>();
+  merchant!: Character;
+  decorRoot = new THREE.Group();
+  decorObjs: { uid: string; obj: THREE.Group }[] = [];
+  decorList: { uid: string; itemId: string; x: number; z: number; rot: number; r: number }[] = [];
+  setFx: Record<string, THREE.Object3D> = {};
+  onPortal?: (to: MapKey) => void;
+
+  buildMaps() {
+    this.mapGroups.jeoseung = this.jeo;
+    const isg = buildIseung();
+    isg.group.position.copy(ORIGIN.iseung);
+    this.scene.add(isg.group);
+    this.mapGroups.iseung = isg.group;
+    const court = buildCourt();
+    court.group.position.copy(COURT);
+    this.scene.add(court.group);
+    this.mapGroups.court = court.group;
+    this.boothStamp = court.stamp;
+    court.group.add(this.decorRoot);
+    const shop = buildShop();
+    shop.position.copy(ORIGIN.shop);
+    this.scene.add(shop);
+    this.mapGroups.shop = shop;
+    this.merchant = buildHuman(MERCHANT_LOOK, 13);
+    this.merchant.setExpression('smile');
+    this.merchant.root.position.set(0, 0.3, -3.0).add(ORIGIN.shop);
+    this.scene.add(this.merchant.root);
+    shop.userData.merchant = this.merchant;
+    // 마당 출입문
+    const sd = buildDoorway('雲堂', '#2f5a6a');
+    sd.position.set(6.95, 0, -3.5);
+    sd.rotation.y = -Math.PI / 2;
+    this.jeo.add(sd);
+    const cd = buildDoorway('公正堂', '#5a2a3a');
+    cd.position.set(-8.75, 0, -6.4);
+    cd.rotation.y = Math.PI / 2;
+    this.jeo.add(cd);
+    // 이승 사람들
+    LIVING.forEach((n, i) => {
+      const ch = buildHuman(n.look, 40 + i);
+      ch.root.position.set(n.x, 0, n.z).add(ORIGIN.iseung);
+      const face = n.z < 0 ? 0 : Math.PI;
+      ch.root.rotation.y = face;
+      ch.root.userData = { npcId: n.id, npcName: n.name, face };
+      this.scene.add(ch.root);
+      this.livingChars.push(ch);
+    });
+    this.applyMapVisibility('jeoseung');
+  }
+
+  applyMapVisibility(m: MapKey) {
+    (Object.keys(this.mapGroups) as MapKey[]).forEach((k) => (this.mapGroups[k].visible = k === m));
+    this.livingChars.forEach((c) => (c.root.visible = m === 'iseung'));
+    if (this.merchant) this.merchant.root.visible = m === 'shop';
+    const fog = { jeoseung: '#3d2c5c', iseung: '#3a3058', court: '#4a3048', shop: '#3a2c40' }[m];
+    (this.scene.fog as THREE.FogExp2).density = m === 'jeoseung' ? 0.028 : m === 'iseung' ? 0.03 : 0.012;
+    this.moodTarget.fog = new THREE.Color(fog);
+  }
+
+  /** 탐색 중 맵 이동 */
+  setMap(m: MapKey, spawn?: [number, number, number]) {
+    this.mapId = m;
+    if (this.shotName === 'explore') this.applyMapVisibility(m);
+    if (spawn && this.player) {
+      const o = ORIGIN[m];
+      this.placePlayer(spawn[0] + o.x, spawn[1] + o.z, spawn[2]);
+    }
+    this.queue.forEach((q) => (q.ch.root.visible = this.shotName === 'explore' && m === 'jeoseung'));
+    this.orbObjs.forEach((g) => (g.visible = m === 'jeoseung'));
+    this.coinObjs.forEach((g) => (g.visible = m === 'jeoseung'));
+    if (this.player) this.player.setTranslucent?.(m === 'iseung');
+  }
+
+  portalTarget(id: string) { return PORTALS.find((p) => p.id === id); }
+
+  setEvidence(list: { id: string; x: number; z: number }[]) {
+    const keep = new Set(list.map((e) => e.id));
+    for (const [id, g] of this.evidenceObjs) if (!keep.has(id)) { this.burst(g.position, '#9ad8ff'); g.parent?.remove(g); this.evidenceObjs.delete(id); }
+    list.forEach((e) => {
+      if (this.evidenceObjs.has(e.id)) return;
+      const g = new THREE.Group();
+      g.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.16), new THREE.MeshBasicMaterial({ color: '#bfe8ff' })));
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softSprite('dot'), color: '#7fc8ff', transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+      halo.scale.setScalar(1.0);
+      g.add(halo);
+      this.mapGroups.iseung.add(g);
+      g.position.set(e.x, 0.6, e.z);
+      this.evidenceObjs.set(e.id, g);
+    });
+  }
+
+  livingTalk(id: string, ms?: number) { this.livingChars.find((c) => c.root.userData.npcId === id)?.talk(ms); }
+
+  // ───── 재판장 꾸미기 ─────
+  syncDecor(list: { uid: string; itemId: string; x: number; z: number; rot: number; r: number }[]) {
+    this.decorList = list;
+    const keep = new Set(list.map((d) => d.uid));
+    this.decorObjs = this.decorObjs.filter((d) => { if (keep.has(d.uid)) return true; this.decorRoot.remove(d.obj); return false; });
+    list.forEach((d) => {
+      let rec = this.decorObjs.find((k) => k.uid === d.uid);
+      if (!rec) { rec = { uid: d.uid, obj: buildItem(d.itemId) }; rec.obj.userData.uid = d.uid; this.decorRoot.add(rec.obj); this.decorObjs.push(rec); }
+      rec.obj.position.set(d.x, 0, d.z);
+      rec.obj.rotation.y = d.rot;
+    });
+    // 세트 효과
+    const have = new Set(list.map((d) => d.itemId));
+    Object.entries(SETS).forEach(([key, set]) => {
+      const done = set.need.every((n) => have.has(n));
+      if (done && !this.setFx[key]) {
+        const N = 70, pos = new Float32Array(N * 3), r = rng(key.length * 9);
+        for (let i = 0; i < N; i++) pos.set([(r() - 0.5) * 11, 0.4 + r() * 3.2, -5 + r() * 9], i * 3);
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.userData.base = pos.slice();
+        const pts = new THREE.Points(geo, new THREE.PointsMaterial({ map: softSprite('dot'), color: key === 'light' ? '#ffcf7a' : '#f8b8cc', size: key === 'light' ? 0.14 : 0.18, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+        pts.name = 'setfx-' + key;
+        this.decorRoot.add(pts);
+        this.setFx[key] = pts;
+      } else if (!done && this.setFx[key]) { this.decorRoot.remove(this.setFx[key]); delete this.setFx[key]; }
+    });
+  }
+
+  /** 화면 좌표 → 재판장 바닥 좌표 (재판장 원점 기준) */
+  pickFloor(clientX: number, clientY: number): { x: number; z: number } | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera);
+    const hit = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit)) return null;
+    return { x: hit.x - COURT.x, z: hit.z - COURT.z };
+  }
+
+  /** 배치 가능 검사: 바닥 범위·판결대·입구·다른 장식과의 충돌 */
+  canPlace(x: number, z: number, r: number, ignoreUid?: string): boolean {
+    if (x - r < -5.9 || x + r > 5.9 || z - r < -5.4 || z + r > 4.0) return false;
+    if (x + r > -1.6 && x - r < 1.6 && z + r > -0.2 && z - r < 2.0) return false; // 판결대·판결석
+    if (Math.hypot(x - 4.5, z - 4.0) < r + 0.9) return false; // 출입구
+    if (Math.hypot(x - 0, z - (-0.2)) < r + 0.5) return false;
+    return !this.decorList.some((d) => d.uid !== ignoreUid && Math.hypot(d.x - x, d.z - z) < d.r + r);
+  }
+
+  previewObj: THREE.Group | null = null;
+  previewRing: THREE.Mesh | null = null;
+  setPreview(itemId: string | null, x = 0, z = 0, rot = 0, ok = true, hideUid?: string) {
+    this.decorObjs.forEach((d) => (d.obj.visible = d.uid !== hideUid));
+    if (!itemId) {
+      if (this.previewObj) { this.decorRoot.remove(this.previewObj); this.previewObj = null; }
+      if (this.previewRing) { this.decorRoot.remove(this.previewRing); this.previewRing = null; }
+      return;
+    }
+    if (!this.previewObj || this.previewObj.userData.itemId !== itemId) {
+      if (this.previewObj) this.decorRoot.remove(this.previewObj);
+      this.previewObj = buildItem(itemId);
+      this.previewObj.userData.itemId = itemId;
+      this.decorRoot.add(this.previewObj);
+    }
+    if (!this.previewRing) {
+      this.previewRing = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.52, 40), new THREE.MeshBasicMaterial({ color: '#7fe0c8', transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+      this.previewRing.rotation.x = -Math.PI / 2;
+      this.decorRoot.add(this.previewRing);
+    }
+    const item = SHOP.find((i) => i.id === itemId);
+    const r = item?.radius ?? 0.5;
+    this.previewRing.scale.setScalar(r / 0.5);
+    (this.previewRing.material as THREE.MeshBasicMaterial).color.set(ok ? '#7fe0c8' : '#ff6a5a');
+    this.previewRing.position.set(x, 0.04, z);
+    this.previewObj.position.set(x, 0, z);
+    this.previewObj.rotation.y = rot;
+  }
+
+  /** 아이템 썸네일 (같은 화풍 3D 렌더) */
+  itemThumb(id: string): string {
+    const key = 'item:' + id;
+    const hit = this.portraitCache.get(key);
+    if (hit) return hit;
+    try {
+      this.ensurePortraitRenderer();
+      const r = this.portraitR!;
+      r.setSize(256, 256, false);
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#e9dcc2');
+      scene.add(new THREE.HemisphereLight('#fff4e0', '#6a5070', 1.8));
+      const key2 = new THREE.DirectionalLight('#fff0dc', 1.6);
+      key2.position.set(2, 3, 3);
+      scene.add(key2);
+      const obj = buildItem(id);
+      scene.add(obj);
+      const box = new THREE.Box3().setFromObject(obj);
+      const c = box.getCenter(new THREE.Vector3());
+      const size = Math.max(...box.getSize(new THREE.Vector3()).toArray());
+      const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
+      cam.position.set(c.x + size * 1.3, c.y + size * 1.0, c.z + size * 1.9);
+      cam.lookAt(c);
+      r.render(scene, cam);
+      const url = r.domElement.toDataURL('image/jpeg', 0.9);
+      r.setSize(480, 600, false);
+      this.portraitCache.set(key, url);
+      return url;
+    } catch {
+      return '';
+    }
+  }
+
+  ensurePortraitRenderer() {
+    if (this.portraitR) return;
+    this.portraitR = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false });
+    this.portraitR.setPixelRatio(1);
+    this.portraitR.setSize(480, 600, false);
+    this.portraitR.outputColorSpace = THREE.SRGBColorSpace;
+    this.portraitR.toneMapping = THREE.NoToneMapping;
+  }
+
   followShot(): Shot {
     const base = shotFor('explore', this.aspect());
     const p = this.player ? this.player.root.position : V(0, 0, 0);
     this.followTarget.lerp(V(p.x, 0, p.z), 0.12);
     const f = this.followTarget;
     const portrait = this.aspect() < 0.8;
-    return { pos: V(f.x * 0.85, portrait ? 5.0 : 4.4, f.z + (portrait ? 4.6 : 4.4)), target: V(f.x, 0.6, f.z - 0.5), fov: base.fov, centerY: base.centerY };
+    const ox = ORIGIN[this.mapId].x;
+    const indoor = this.mapId === 'court' || this.mapId === 'shop';
+    return { pos: V(ox + (f.x - ox) * 0.85, portrait ? (indoor ? 6.2 : 5.0) : 4.4, f.z + (portrait ? 4.6 : 4.4)), target: V(f.x, 0.6, f.z - 0.5), fov: base.fov, centerY: base.centerY };
   }
 
   /** 이번 프레임에 화면상 이 3D 위치가 어디에 있는지 (말풍선 위치용) */
@@ -765,16 +1035,11 @@ export class World {
   // ───────────────────────── 초상화 ─────────────────────────
   /** 캐릭터를 같은 화풍으로 렌더해 카드용 초상화 이미지(dataURL)를 만든다 */
   portrait(id: string, look: CharacterLook | 'yeomra' | 'staff' | 'ghost', seed = 1): string {
+    if (this.portraitR) this.portraitR.setSize(480, 600, false);
     const hit = this.portraitCache.get(id);
     if (hit) return hit;
     try {
-      if (!this.portraitR) {
-        this.portraitR = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false });
-        this.portraitR.setPixelRatio(1);
-        this.portraitR.setSize(480, 600, false);
-        this.portraitR.outputColorSpace = THREE.SRGBColorSpace;
-        this.portraitR.toneMapping = THREE.NoToneMapping;
-      }
+      this.ensurePortraitRenderer();
       const scene = new THREE.Scene();
       scene.background = portraitBg();
       scene.add(new THREE.HemisphereLight('#efe2ff', '#5a3a50', 1.6));
@@ -796,8 +1061,8 @@ export class World {
       const dist = look === 'staff' ? 1.25 : look === 'yeomra' ? 1.45 : look === 'ghost' ? 1.1 : 1.15;
       cam.position.set(head.x + 0.16, head.y + 0.02, head.z + dist);
       cam.lookAt(head.x, head.y - (look === 'staff' ? 0.12 : look === 'ghost' ? 0.02 : 0.13), head.z);
-      this.portraitR.render(scene, cam);
-      const url = this.portraitR.domElement.toDataURL('image/jpeg', 0.92);
+      this.portraitR!.render(scene, cam);
+      const url = this.portraitR!.domElement.toDataURL('image/jpeg', 0.92);
       ch.dispose();
       this.portraitCache.set(id, url);
       return url;
@@ -853,7 +1118,7 @@ export class World {
       if (st.mode === 'enter') {
         const k = Math.min(1, st.t / 0.9);
         const e = 1 - Math.pow(1 - k, 3);
-        root.position.x = 2.4 * (1 - e);
+        root.position.x = COURT.x + 2.4 * (1 - e);
         root.position.y = BOOTH_STEP + Math.abs(Math.sin(k * Math.PI * 3)) * 0.06 * (1 - k);
         root.rotation.y = -0.5 * (1 - e);
         if (k >= 1) st.mode = 'idle';
@@ -862,7 +1127,7 @@ export class World {
         if (st.verdict === '천국') { root.position.y = BOOTH_STEP + k * k * 3.2; root.rotation.y = k * 0.6; }
         else if (st.verdict === '지옥') { root.position.y = BOOTH_STEP - k * k * 2.4; root.rotation.z = Math.sin(t * 20) * 0.03 * (1 - k); }
         else if (st.verdict === '환생') { const s = Math.max(0.001, 1 - k) * 0.7; root.scale.setScalar(s); root.rotation.y = k * Math.PI * 4; root.position.y = BOOTH_STEP + k * 0.6; }
-        else { root.position.x = -k * 2.8; root.rotation.y = -0.9; }
+        else { root.position.x = COURT.x - k * 2.8; root.rotation.y = -0.9; }
       }
       this.soul.update(t, dt);
     }
@@ -896,6 +1161,16 @@ export class World {
     this.mist.forEach((s) => { s.position.x += s.userData.v * dt; if (s.position.x > 14) s.position.x = -14; });
 
     this.effects = this.effects.filter((e) => e.update(t, dt));
+    this.sky.position.copy(this.camera.position);
+    if (this.mapGroups.court?.visible) this.decorObjs.forEach((d, i) => animateItem(d.obj, t, i));
+    Object.values(this.setFx).forEach((fx) => {
+      const pts = fx as THREE.Points;
+      const p2 = pts.geometry.attributes.position as THREE.BufferAttribute;
+      const b2 = pts.geometry.userData.base as Float32Array;
+      for (let i = 0; i < p2.count; i++) p2.setXYZ(i, b2[i * 3] + Math.sin(t * 0.4 + i) * 0.3, b2[i * 3 + 1] + Math.sin(t * 0.7 + i * 2) * 0.25, b2[i * 3 + 2] + Math.cos(t * 0.3 + i) * 0.3);
+      p2.needsUpdate = true;
+    });
+    if (this.merchant?.root.visible) this.merchant.update(t, dt);
     this.paint.uniforms.uTime.value = t;
     this.composer.render();
   }
