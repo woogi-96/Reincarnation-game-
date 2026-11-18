@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { CharacterLook } from '../data/types';
 import { faceTexture, type Expression, type FaceState } from './face';
 import { buildHair, lockGeometry, sp } from './hair';
-import { mesh, outlineAll, shade, toon } from './materials';
+import { addRim, mesh, outlineAll, shade, toon } from './materials';
 import { canvas, fabricTexture, tex } from './textures';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -19,6 +19,10 @@ export interface Character {
   dispose(): void;
   /** 이승에서 혼령처럼 빛나는 오라 */
   setTranslucent?(on: boolean): void;
+  /** 이동 애니메이션 */
+  setMotion?(kind: 'idle' | 'walk' | 'run' | 'jump' | 'float', phase: number, amount?: number): void;
+  /** 0 = 사람, 1 = 반투명 귀신 (플레이어 전용, 재질 복제 필요) */
+  setGhost?(k: number): void;
 }
 
 /** 공통: 얼굴 애니메이션(눈 깜빡임·말하기) 상태 머신 */
@@ -137,8 +141,14 @@ function buildOutfit(look: CharacterLook, f: Fit, body: THREE.Group) {
   const chestZ = 0.155 * f.build * zf + 0.006;
 
   const pants = (color: string) => {
-    for (const s of [-1, 1]) add(mesh(new THREE.CylinderGeometry(0.068 * f.build, 0.058, 0.84, 14), toon(color), { pos: [s * 0.075 * f.build, 0.42, 0] }));
-    for (const s of [-1, 1]) add(mesh(new THREE.SphereGeometry(0.065, 12, 8), toon('#2a2226'), { pos: [s * 0.075 * f.build, 0.03, 0.04], scale: [1, 0.6, 1.6] }));
+    for (const s of [-1, 1]) {
+      const leg = new THREE.Group();
+      leg.name = s < 0 ? 'legL' : 'legR';
+      leg.position.set(s * 0.075 * f.build, 0.84, 0);
+      leg.add(mesh(new THREE.CylinderGeometry(0.068 * f.build, 0.058, 0.84, 14), toon(color), { pos: [0, -0.42, 0] }));
+      leg.add(mesh(new THREE.SphereGeometry(0.065, 12, 8), toon('#2a2226'), { pos: [0, -0.81, 0.04], scale: [1, 0.6, 1.6] }));
+      add(leg);
+    }
   };
 
   switch (look.outfit) {
@@ -332,26 +342,46 @@ export function buildHuman(look: CharacterLook, seed = 1, chibi = true): Charact
     } else if (pose === 'hold' && s === 1) {
       elbow = V(0.22 * build, S - 0.3, 0.06);
       wrist = V(0.06, S - 0.22, 0.2 * build);
+    } else if (pose === 'walk') {
+      elbow = V(s * 0.235 * build, S - 0.31, 0.0);
+      wrist = V(s * 0.215 * build, S - 0.58, 0.05);
     } else {
       elbow = V(s * 0.23 * build, S - 0.3, 0.06);
       wrist = V(s * 0.15 * build, 1.07, 0.33);
     }
     const sleeveEnd = wrist.clone().lerp(elbow, 0.12);
-    body.add(tube([sh, sh.clone().lerp(elbow, 0.5).add(V(s * 0.015, 0, 0)), elbow, sleeveEnd], 0.048 * build, sleeveCol, 22, wide * build));
+    const arm = new THREE.Group();
+    arm.name = s < 0 ? 'armL' : 'armR';
+    arm.position.copy(sh);
+    body.add(arm);
+    const armAdd = (o: THREE.Object3D) => { o.position.sub(sh); arm.add(o); };
+    armAdd(tube([sh, sh.clone().lerp(elbow, 0.5).add(V(s * 0.015, 0, 0)), elbow, sleeveEnd], 0.048 * build, sleeveCol, 22, wide * build));
     if (look.outfit === 'hanbok_f') {
       // 끝동
-      body.add(tube([sleeveEnd.clone().lerp(elbow, 0.08), sleeveEnd], wide * build * 1.02, look.accent, 4));
+      armAdd(tube([sleeveEnd.clone().lerp(elbow, 0.08), sleeveEnd], wide * build * 1.02, look.accent, 4));
     }
     if (look.outfit === 'robe_king' || look.outfit === 'judge') {
-      body.add(tube([sleeveEnd.clone().lerp(elbow, 0.06), sleeveEnd], wide * build * 1.04, '#d9b44a', 4));
+      armAdd(tube([sleeveEnd.clone().lerp(elbow, 0.06), sleeveEnd], wide * build * 1.04, '#d9b44a', 4));
     }
     const h = hand(skin, s);
     h.position.copy(wrist).add(V(0, -0.01, 0.025));
     if (pose === 'clasp') h.rotation.set(0.3, -s * 0.9, s * 1.2);
     else if (pose === 'arms') h.rotation.set(0, -s * 1.2, 0);
     else h.rotation.set(0.1, s * 0.15, 0);
-    body.add(h);
     handsAt.push(h.position.clone());
+    armAdd(h);
+  }
+
+  // 걷는 캐릭터(플레이어·이승 주민)는 치맛자락 아래 발이 보이도록
+  if (pose === 'walk' && !body.getObjectByName('legL')) {
+    for (const s of [-1, 1]) {
+      const leg = new THREE.Group();
+      leg.name = s < 0 ? 'legL' : 'legR';
+      leg.position.set(s * 0.08, 0.42, 0);
+      leg.add(mesh(new THREE.CapsuleGeometry(0.045, 0.3, 4, 8), toon('#2a2433'), { pos: [0, -0.24, 0] }));
+      leg.add(mesh(new THREE.SphereGeometry(0.065, 12, 8), toon('#1e1a22'), { pos: [0, -0.4, 0.05], scale: [1, 0.6, 1.6] }));
+      body.add(leg);
+    }
   }
 
   // 머리
@@ -504,6 +534,46 @@ export function buildHuman(look: CharacterLook, seed = 1, chibi = true): Charact
     },
     headWorld() { return headMesh.getWorldPosition(new THREE.Vector3()); },
     dispose() { disposeTree(root); },
+    setMotion(kind, phase, amount = 1) {
+      const aL = body.getObjectByName('armL'), aR = body.getObjectByName('armR');
+      const lL = body.getObjectByName('legL'), lR = body.getObjectByName('legR');
+      const sw = Math.sin(phase);
+      let arm = 0, leg = 0, lean = 0, raise = 0;
+      if (kind === 'walk') { arm = 0.55; leg = 0.55; lean = 0.04; }
+      else if (kind === 'run') { arm = 1.0; leg = 0.9; lean = 0.16; }
+      else if (kind === 'jump') { raise = 1; }
+      else if (kind === 'float') { arm = 0.12; leg = 0.08; lean = 0.08; raise = 0.25; }
+      arm *= amount; leg *= amount;
+      if (aL) { aL.rotation.x = sw * arm - raise * 0.6; aL.rotation.z = -raise * 0.9; }
+      if (aR) { aR.rotation.x = -sw * arm - raise * 0.6; aR.rotation.z = raise * 0.9; }
+      if (lL) lL.rotation.x = -sw * leg + (kind === 'jump' ? -0.5 : 0);
+      if (lR) lR.rotation.x = sw * leg + (kind === 'jump' ? 0.3 : 0);
+      body.rotation.x = lean;
+      if (kind === 'float') headPivot.rotation.z += Math.sin(phase * 0.5) * 0.01;
+    },
+    setGhost(k) {
+      root.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (!m.isMesh) return;
+        if (c.name === '__outline') { c.visible = k < 0.55; return; }
+        if (!m.userData.ownMat) {
+          m.material = (m.material as THREE.Material).clone();
+          if ((m.material as THREE.MeshToonMaterial).isMeshToonMaterial) addRim(m.material as THREE.MeshToonMaterial);
+          m.userData.ownMat = true;
+          m.userData.baseEmissive = ((m.material as THREE.MeshToonMaterial).emissive ?? new THREE.Color(0)).clone();
+        }
+        const mat = m.material as THREE.MeshToonMaterial;
+        if (!mat.isMeshToonMaterial) return;
+        mat.transparent = k > 0.01;
+        mat.opacity = 1 - 0.5 * k;
+        mat.depthWrite = k < 0.5;
+        mat.emissive.copy(m.userData.baseEmissive as THREE.Color).lerp(new THREE.Color('#7a9aff'), 0.55 * k);
+      });
+      let aura = root.getObjectByName('aura') as THREE.Sprite | undefined;
+      if (!aura) { this.setTranslucent?.(true); aura = root.getObjectByName('aura') as THREE.Sprite; }
+      aura.visible = k > 0.02;
+      (aura.material as THREE.SpriteMaterial).opacity = 0.65 * k;
+    },
     setTranslucent(on) {
       let aura = root.getObjectByName('aura') as THREE.Sprite | undefined;
       if (!aura) {

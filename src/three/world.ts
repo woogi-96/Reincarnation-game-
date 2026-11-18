@@ -7,7 +7,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { CharacterLook, Verdict } from '../data/types';
 import { MERCHANT_LOOK, YEOMRA_LOOK } from '../data/days';
 import { buildBlossomTree, buildBooth, buildGate, buildHall, buildLantern, buildStoneLantern, buildThrone } from './architecture';
-import { animateItem, buildAfterGate, buildCourt, buildDoorway, buildHeaven, buildHell, buildIseung, buildItem, buildReborn, buildShop } from './maps';
+import { ISEUNG_HOUSES, ISEUNG_STALLS, ISEUNG_TREES, OFFICE_PROPS, OFFICE_ROOMS, OFFICE_WALLS, buildMagicGate, buildOffice, animateItem, buildAfterGate, buildCourt, buildDoorway, buildHeaven, buildHell, buildIseung, buildItem, buildReborn, buildShop } from './maps';
 import { LIVING, SETS, SHOP } from '../data/world';
 import { buildDokkaebi, buildGhost, buildHuman, buildYeomra, type Character } from './character';
 import type { Expression } from './face';
@@ -16,7 +16,7 @@ import { PaintShader } from './post';
 import { canvas, hanjiTexture, irworobongdoTexture, mountainTexture, paperGrainTexture, rng, skyTexture, softSprite, stoneTexture, tex } from './textures';
 
 export type ShotName = 'title' | 'memo' | 'play' | 'dayEnd' | 'ending' | 'explore' | 'decorate';
-export type MapKey = 'iseung' | 'jeoseung' | 'court' | 'shop' | 'heaven' | 'reborn' | 'hell';
+export type MapKey = 'iseung' | 'jeoseung' | 'court' | 'shop' | 'heaven' | 'reborn' | 'hell' | 'office';
 export type Mood = 'night' | 'dawn' | 'hell' | 'gray';
 
 interface Shot { pos: THREE.Vector3; target: THREE.Vector3; fov: number; centerY: number }
@@ -25,7 +25,7 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 const THRONE_POS = V(-7.5, 0, -2.5);
 export const COURT = V(60, 0, 0);
-const ORIGIN: Record<MapKey, THREE.Vector3> = { jeoseung: V(0, 0, 0), court: COURT, shop: V(120, 0, 0), iseung: V(200, 0, 0), heaven: V(280, 0, 0), reborn: V(340, 0, 0), hell: V(400, 0, 0) };
+const ORIGIN: Record<MapKey, THREE.Vector3> = { jeoseung: V(0, 0, 0), court: COURT, shop: V(120, 0, 0), iseung: V(200, 0, 0), heaven: V(280, 0, 0), reborn: V(340, 0, 0), hell: V(400, 0, 0), office: V(460, 0, 0) };
 /** SD 망자가 창구 카운터 위로 보이도록 서는 발판 높이 */
 const BOOTH_STEP = 0.3;
 
@@ -51,7 +51,7 @@ function shotFor(name: ShotName, aspect: number): Shot {
     case 'decorate':
       return { pos: V(0, portrait ? 11.5 : 9, portrait ? 6.5 : 7.5).add(COURT), target: V(0, 0, -1.2).add(COURT), fov: portrait ? 60 : 50, centerY: portrait ? 0.42 : 0.5 };
     case 'explore':
-      return { pos: V(0, 4, 6), target: V(0, 1, 0), fov: portrait ? 58 : 48, centerY: portrait ? 0.42 : 0.5 };
+      return { pos: V(0, 4, 6), target: V(0, 1, 0), fov: portrait ? 62 : 52, centerY: 0.5 };
     case 'ending':
       return portrait
         ? { pos: V(0.5, 1.3, -1.6), target: V(0, 2.6, -12), fov: 60, centerY: 0.45 }
@@ -61,7 +61,7 @@ function shotFor(name: ShotName, aspect: number): Shot {
 
 interface Effect { update(t: number, dt: number): boolean; kill?: () => void }
 
-export type InteractKind = 'soul' | 'orb' | 'booth' | 'yeomra' | 'staff' | 'ghost' | 'portal' | 'roster' | 'decorate' | 'merchant' | 'living' | 'evidence' | 'afterSoul' | 'task' | 'guide';
+export type InteractKind = 'room' | 'soul' | 'orb' | 'booth' | 'yeomra' | 'staff' | 'ghost' | 'portal' | 'roster' | 'decorate' | 'merchant' | 'living' | 'evidence' | 'afterSoul' | 'task' | 'guide';
 export interface Interactable { id: string; kind: InteractKind; label: string; x: number; z: number; r: number }
 export interface OrbSpec { id: string; x: number; z: number; color: string }
 export interface CoinSpec { id: string; x: number; z: number }
@@ -72,21 +72,37 @@ const MAP_DEF: Record<MapKey, MapDefT> = {
   jeoseung: {
     bounds: { x0: -8.6, x1: 6.8, z0: -8.1, z1: 2.7 },
     rects: [[-1.4, 0.12, 1.4, 0.82], [-9.4, -3.9, -5.85, -1.15]],
-    circles: [...[-2.5, -6.7].flatMap((z) => [[-2.6, z, 0.45], [2.6, z, 0.45]] as [number, number, number][]), [5.5, -6, 0.6]],
+    circles: [...[-2.5, -6.7].flatMap((z) => [[-2.6, z, 0.45], [2.6, z, 0.45]] as [number, number, number][]), [5.5, -6, 0.6], [-5.85, -7.9, 0.3], [-2.95, -7.9, 0.3]],
   },
   court: { bounds: { x0: -6.0, x1: 6.0, z0: -5.3, z1: 4.6 }, rects: [[-1.4, 0.12, 1.4, 0.82]], circles: [] },
   shop: { bounds: { x0: -5.0, x1: 5.0, z0: -4.1, z1: 3.8 }, rects: [[-1.8, -2.7, 1.8, -1.7], [-4.6, -5.0, -1.8, -4.1], [1.8, -5.0, 4.6, -4.1]], circles: [] },
   heaven: { bounds: { x0: -8, x1: 8, z0: -8, z1: 4.4 }, rects: [], circles: [[-3.6, -4.4, 2.2], [2.6, -3.6, 3.1], [-6.4, -1.2, 0.5], [6.6, 1.4, 0.5], [-1.2, -7.2, 0.5]] },
   reborn: { bounds: { x0: -6.4, x1: 6.4, z0: -6.6, z1: 4.6 }, rects: [-1, 1].flatMap((s) => [0, 1, 2].map((r) => [s * 3.3 - 1.25, -1.5 + r * 1.9, s * 3.3 + 1.25, -0.9 + r * 1.9] as [number, number, number, number])), circles: [[0, -6.2, 0.5]] },
   hell: { bounds: { x0: -7.6, x1: 7.6, z0: -7.9, z1: 4.4 }, rects: [[-13, -3.75, -0.85, -1.45], [0.85, -3.75, 13, -1.45], [-3.6, -7.8, 1.6, -5.0]], circles: [[-7, -5, 0.5], [7, -5, 0.5], [-7, 1, 0.5], [7, 1, 0.5]] },
-  iseung: { bounds: { x0: -11.4, x1: 11.4, z0: -3.4, z1: 3.8 }, rects: [[-4.35, -3.7, -3.45, -2.9], [5.7, 2.9, 7.5, 3.5]], circles: [[-9, -2.2, 0.2], [-3, 2.2, 0.2], [3, -2.2, 0.2], [9, 2.2, 0.2], [-0.6, 3.6, 0.5]] },
+  iseung: {
+    bounds: { x0: -17.6, x1: 16.5, z0: -9.6, z1: 17 },
+    rects: [
+      ...ISEUNG_HOUSES.map((h) => [h.x - h.w / 2 - 0.3, h.z - h.d / 2 - 0.3, h.x + h.w / 2 + 0.3, h.z + h.d / 2 + 0.3] as [number, number, number, number]),
+      ...ISEUNG_STALLS.map(([x, z]) => [x - 0.95, z - 0.55, x + 0.95, z + 0.55] as [number, number, number, number]),
+      [-40, 8.4, 3.0, 12.6], [5.0, 8.4, 40, 12.6], [-16, -10.6, 16, -9.9],
+    ],
+    circles: [
+      ...ISEUNG_TREES.map(([x, z, k]) => [x, z, 0.5 * k] as [number, number, number]),
+      [-14.5, -9.5, 3.0], [-12, 1.8, 0.5], [12.5, -2.8, 0.5],
+      ...([[-13, -2.2], [-6.5, 2.2], [-1.4, -2.2], [5.0, 2.2], [10.4, 1.0], [8.0, 7.6]] as [number, number][]).map(([x, z]) => [x, z, 0.4] as [number, number, number]),
+      [-17.2, -1.5, 0.35], [-17.2, 1.5, 0.35],
+    ],
+  },
+  office: { bounds: { x0: -11.7, x1: 11.7, z0: -7.7, z1: 7.7 }, rects: OFFICE_WALLS, circles: OFFICE_PROPS },
 };
 /** 맵 이동 관문 (맵 원점 기준) */
 const PORTALS: { map: MapKey; id: string; label: string; x: number; z: number; r: number; to: MapKey; spawn: [number, number, number] }[] = [
-  { map: 'jeoseung', id: 'to-iseung', label: '이승으로 내려가기', x: 0, z: -7.6, r: 1.3, to: 'iseung', spawn: [-9.6, 0.2, Math.PI / 2] },
+  { map: 'jeoseung', id: 'to-iseung', label: '이승 관문 열기', x: -4.4, z: -6.9, r: 1.4, to: 'iseung', spawn: [-12.6, 0, Math.PI / 2] },
+  { map: 'jeoseung', id: 'to-office', label: '관청 본관 들어가기', x: 6.3, z: 0.6, r: 1.1, to: 'office', spawn: [-10.4, 0, Math.PI / 2] },
+  { map: 'office', id: 'to-jeo-5', label: '마당으로 나가기', x: -11.2, z: 0, r: 1.1, to: 'jeoseung', spawn: [5.4, 0.6, -Math.PI / 2] },
   { map: 'jeoseung', id: 'to-shop', label: '구름당(상점) 들어가기', x: 6.4, z: -3.5, r: 1.1, to: 'shop', spawn: [0, 3.0, Math.PI] },
   { map: 'jeoseung', id: 'to-court', label: '나의 재판장 들어가기', x: -8.2, z: -6.4, r: 1.1, to: 'court', spawn: [4.2, 3.8, Math.PI] },
-  { map: 'iseung', id: 'to-jeo-1', label: '저승으로 돌아가기', x: -10.8, z: 0.2, r: 1.4, to: 'jeoseung', spawn: [0, -6.8, Math.PI] },
+  { map: 'iseung', id: 'to-jeo-1', label: '저승 관문 열기', x: -16.4, z: 0, r: 1.5, to: 'jeoseung', spawn: [-4.4, -5.8, Math.PI] },
   { map: 'shop', id: 'to-jeo-2', label: '마당으로 나가기', x: 0, z: 3.6, r: 1.0, to: 'jeoseung', spawn: [5.6, -3.5, -Math.PI / 2] },
   { map: 'court', id: 'to-jeo-3', label: '마당으로 나가기', x: 4.5, z: 4.4, r: 1.1, to: 'jeoseung', spawn: [-7.4, -6.0, Math.PI / 2] },
   { map: 'jeoseung', id: 'to-reborn', label: '來世門 · 사후세계로', x: 4.2, z: -7.4, r: 1.2, to: 'reborn', spawn: [0, 3.4, Math.PI] },
@@ -175,6 +191,23 @@ export class World {
     this.composer.addPass(this.paint);
     this.composer.addPass(new OutputPass());
 
+    // 그림자: 달빛 방향광이 플레이어 주변을 따라다닌다
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.moon.castShadow = true;
+    this.moon.shadow.mapSize.set(2048, 2048);
+    const sc = this.moon.shadow.camera;
+    sc.left = -14; sc.right = 14; sc.top = 14; sc.bottom = -14; sc.near = 1; sc.far = 60;
+    this.moon.shadow.bias = -0.0008;
+    this.scene.add(this.moon.target);
+    this.scene.traverse((c) => {
+      const m = c as THREE.Mesh;
+      if (!m.isMesh || c.name === '__outline') return;
+      const mt = m.material as THREE.Material;
+      if (mt.transparent || (mt as THREE.MeshBasicMaterial).isMeshBasicMaterial) return;
+      m.castShadow = true;
+      m.receiveShadow = true;
+    });
+    this.setQuality(readQuality());
     this.resize();
     window.addEventListener('resize', () => this.resize());
     this.shot = shotFor('title', this.aspect());
@@ -182,6 +215,19 @@ export class World {
     this.applyCam(this.shot);
     this.running = true;
     r.setAnimationLoop(() => this.frame());
+  }
+
+  quality: 'high' | 'low' = 'high';
+  /** 그래픽 옵션: 고화질(그림자·블룸·고해상도) / 저사양 */
+  setQuality(q: 'high' | 'low') {
+    this.quality = q;
+    try { localStorage.setItem('jeoseung.quality', q); } catch { /* noop */ }
+    if (!this.renderer) return;
+    this.renderer.shadowMap.enabled = q === 'high';
+    this.renderer.setPixelRatio(q === 'high' ? Math.min(window.devicePixelRatio, 2) : 1);
+    if (this.bloom) this.bloom.enabled = q === 'high';
+    this.scene.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && m.material) (m.material as THREE.Material).needsUpdate = true; });
+    if (this.container) this.resize();
   }
 
   aspect() {
@@ -376,9 +422,9 @@ export class World {
     const paths: ((t: number) => THREE.Vector3)[] = [
       (t) => V(-1.6 + Math.sin(t * 0.4) * 0.6, 2.3 + Math.sin(t * 1.3) * 0.15, -6.5 + Math.cos(t * 0.4) * 0.5),
       (t) => V(1.9 + Math.sin(t * 0.3 + 2) * 0.5, 1.6 + Math.sin(t * 1.1) * 0.15, -5.2),
-      (t) => V(-2.4 + Math.sin(t * 0.25) * 1.2, 1.9 + Math.sin(t * 0.9) * 0.2, -1.8),
+      (t) => V(-2.4 + Math.sin(t * 0.25) * 1.2, 2.6 + Math.sin(t * 0.9) * 0.2, -1.8),
       (t) => V(3.4 + Math.cos(t * 0.2) * 1.5, 2.6 + Math.sin(t * 1.4) * 0.2, -11 + Math.sin(t * 0.2) * 1.5),
-      (t) => V(-4.5 + Math.sin(t * 0.3) * 0.8, 1.5 + Math.sin(t * 1.2) * 0.2, -3.6),
+      (t) => V(-6.6 + Math.sin(t * 0.3) * 0.6, 1.5 + Math.sin(t * 1.2) * 0.2, 0.8),
     ];
     paths.forEach((p, i) => {
       const g = buildGhost(i, i === 1 ? 1.4 : 1.0 + (i % 3) * 0.15);
@@ -578,18 +624,181 @@ export class World {
   onCoin?: (id: string) => void;
   followTarget = V(0, 0, 0);
 
+  // ───── 플레이어: 이승의 사람 ↔ 저승의 귀신 (같은 주인공, 두 가지 모습) ─────
+  playerRoot = new THREE.Group();
+  human: Character | null = null;
+  ghostForm: Character | null = null;
+  ghostK = 1; // 0 사람, 1 귀신
+  vy = 0;
+  jumpY = 0;
+  runHeld = false;
+  inputLocked = false;
+  camYaw = 0;
+  camPitch = 0.42;
+  camDist = 5.6;
+  lastDrag = -10;
+  camRay = new THREE.Raycaster();
+
   ensurePlayer(look: CharacterLook) {
     if (this.player) return;
-    const ch = buildHuman(look, 3);
-    ch.root.position.set(1.9, 0, 1.6);
-    ch.root.visible = false;
-    this.scene.add(ch.root);
-    this.player = ch;
-    this.followTarget.copy(ch.root.position);
+    const humanLook: CharacterLook = { ...look, outfit: 'office', color: '#f2efe8', accent: '#3b4f6b', hat: 'none', hairStyle: 'short', pose: 'walk' };
+    this.human = buildHuman(humanLook, 3);
+    this.ghostForm = buildHuman({ ...look, pose: 'walk' }, 3);
+    this.ghostForm.setGhost?.(1);
+    this.playerRoot.add(this.human.root, this.ghostForm.root);
+    this.playerRoot.visible = false;
+    this.scene.add(this.playerRoot);
+    this.playerRoot.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && c.name !== '__outline') m.castShadow = true; });
+    const self = this;
+    this.player = {
+      root: this.playerRoot,
+      look,
+      kind: 'human',
+      setExpression(e) { self.human?.setExpression(e); self.ghostForm?.setExpression(e); },
+      setSuspicion() {},
+      talk(ms) { self.human?.talk(ms); self.ghostForm?.talk(ms); },
+      update(t, dt) { if (self.human?.root.visible) self.human.update(t, dt); if (self.ghostForm?.root.visible) self.ghostForm.update(t, dt); },
+      headWorld() { return self.playerRoot.position.clone().add(V(0, 1.3, 0)); },
+      dispose() {},
+    };
+    this.setForm(1);
+    this.followTarget.copy(this.playerRoot.position);
+  }
+
+  // ───── 마법 관문 변신 연출 ─────
+  transition: { t: 0 | number; fromK: number; toK: number; to: MapKey; spawn: [number, number, number]; gate: THREE.Object3D | null; switched: boolean; done: () => void; fx: THREE.Group } | null = null;
+
+  /** 이승 ↔ 저승 관문: 문이 열리고 문양·입자·꽃잎·구름이 감싸며 사람 ↔ 귀신으로 변신 */
+  portalSequence(portalId: string, done: () => void) {
+    const pt = PORTALS.find((p) => p.id === portalId);
+    if (!pt || this.transition) return;
+    this.inputLocked = true;
+    this.moveInput = { x: 0, y: 0 };
+    const gate = this.mapGroups[this.mapId].getObjectByName('magicGate') ?? null;
+    const fx = new THREE.Group();
+    const toGhost = pt.to !== 'iseung';
+    // 회전하는 금빛·푸른빛 입자
+    const N = 160;
+    const pos = new Float32Array(N * 3);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const gold = new THREE.Points(geo, new THREE.PointsMaterial({ map: softSprite('dot'), color: '#ffd76a', size: 0.12, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const geo2 = geo.clone();
+    const blue = new THREE.Points(geo2, new THREE.PointsMaterial({ map: softSprite('dot'), color: '#8ac8ff', size: 0.1, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    fx.add(gold, blue);
+    // 꽃잎
+    const petalGeo = new THREE.SphereGeometry(0.06, 6, 4);
+    petalGeo.scale(1.4, 0.25, 0.8);
+    for (let i = 0; i < 26; i++) {
+      const pm = new THREE.Mesh(petalGeo, new THREE.MeshBasicMaterial({ color: i % 2 ? '#f8b8cc' : '#ffe0ea', transparent: true, opacity: 0.95 }));
+      pm.userData.seed = Math.random() * 10;
+      pm.name = 'petal';
+      fx.add(pm);
+    }
+    // 구름
+    for (let i = 0; i < 6; i++) {
+      const c = new THREE.Sprite(new THREE.SpriteMaterial({ map: softSprite('mist'), color: '#f4f0ff', transparent: true, opacity: 0, depthWrite: false }));
+      c.scale.set(1.6, 0.9, 1);
+      c.userData.seed = i;
+      c.name = 'cloud';
+      fx.add(c);
+    }
+    const light = new THREE.PointLight(toGhost ? '#9ab8ff' : '#ffe0a0', 0, 6, 1.3);
+    light.position.y = 1.2;
+    fx.add(light);
+    this.playerRoot.add(fx);
+    this.transition = { t: 0, fromK: this.ghostK, toK: toGhost ? 1 : 0, to: pt.to, spawn: pt.spawn, gate, switched: false, done, fx };
+    // 관문 쪽으로 몸을 돌림
+    const o = ORIGIN[this.mapId];
+    this.playerHeading = Math.atan2(pt.x + o.x - this.playerRoot.position.x, pt.z + o.z - this.playerRoot.position.z);
+  }
+
+  updateTransition(dt: number) {
+    const tr = this.transition;
+    if (!tr) return;
+    tr.t += dt;
+    const T1 = 2.1, T2 = 3.0;
+    const t = tr.t;
+    // 문 열림 (관문 문짝이 바깥으로 회전) + 문양 빛
+    if (tr.gate && !tr.switched) {
+      const k = Math.min(1, t / 0.9);
+      const dl = tr.gate.getObjectByName('doorL'), dr = tr.gate.getObjectByName('doorR');
+      if (dl) dl.rotation.y = -k * 1.3;
+      if (dr) dr.rotation.y = k * 1.3;
+      const sw = tr.gate.getObjectByName('swirl') as THREE.Mesh | undefined;
+      if (sw) { sw.rotation.z += dt * (1 + k * 4); (sw.material as THREE.MeshBasicMaterial).opacity = 0.4 + 0.6 * k; }
+    }
+    // 입자 소용돌이
+    const ga = (tr.fx.children[0] as THREE.Points).geometry.attributes.position as THREE.BufferAttribute;
+    const ba = (tr.fx.children[1] as THREE.Points).geometry.attributes.position as THREE.BufferAttribute;
+    const intensity = t < T1 ? Math.min(1, t / 0.6) : Math.max(0, 1 - (t - T1) / (T2 - T1));
+    for (let i = 0; i < ga.count; i++) {
+      const a = i * 0.39 + t * (2.2 + (i % 5) * 0.3);
+      const r = 0.55 + (i % 7) * 0.06 + Math.sin(t * 2 + i) * 0.08;
+      const h = ((i * 0.013 + t * 0.6) % 1) * 2.2;
+      ga.setXYZ(i, Math.cos(a) * r, h, Math.sin(a) * r);
+      ba.setXYZ(i, Math.cos(-a * 1.2) * (r + 0.15), 2.2 - h, Math.sin(-a * 1.2) * (r + 0.15));
+    }
+    ga.needsUpdate = true; ba.needsUpdate = true;
+    ((tr.fx.children[0] as THREE.Points).material as THREE.PointsMaterial).opacity = intensity;
+    ((tr.fx.children[1] as THREE.Points).material as THREE.PointsMaterial).opacity = intensity;
+    tr.fx.children.forEach((c) => {
+      if (c.name === 'petal') {
+        const sd = c.userData.seed as number;
+        const a = sd + t * 1.6;
+        c.position.set(Math.cos(a) * (0.9 + Math.sin(sd) * 0.2), 0.3 + ((sd * 0.3 + t * 0.5) % 1) * 2, Math.sin(a) * (0.9 + Math.sin(sd) * 0.2));
+        c.rotation.set(t * 3 + sd, t * 2, 0);
+        ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = intensity;
+      } else if (c.name === 'cloud') {
+        const sd = c.userData.seed as number;
+        const a = sd * 1.05 + t * 0.8;
+        c.position.set(Math.cos(a) * 1.0, 0.4 + (sd % 3) * 0.5, Math.sin(a) * 1.0);
+        ((c as THREE.Sprite).material as THREE.SpriteMaterial).opacity = 0.75 * intensity;
+      } else if ((c as THREE.PointLight).isPointLight) (c as THREE.PointLight).intensity = 6 * intensity;
+    });
+    // 변신 (사람 ↔ 귀신)
+    const mk = THREE.MathUtils.smoothstep(t, 0.5, T1 - 0.2);
+    this.setForm(tr.fromK + (tr.toK - tr.fromK) * mk);
+    this.playerRoot.position.y = Math.sin(Math.min(1, t / T1) * Math.PI) * 0.25;
+    this.camDist += (3.2 - this.camDist) * Math.min(1, dt * 1.5);
+    // 섬광 후 맵 전환
+    this.paint.uniforms.uFlash.value = t > T1 - 0.35 && t < T1 + 0.5 ? Math.max(0, 1 - Math.abs(t - T1) / 0.4) * 0.85 : this.paint.uniforms.uFlash.value;
+    (this.paint.uniforms.uFlashColor.value as THREE.Color).set(tr.toK > 0.5 ? '#c8d8ff' : '#fff0d0');
+    if (!tr.switched && t >= T1) {
+      tr.switched = true;
+      const dl = tr.gate?.getObjectByName('doorL'), dr = tr.gate?.getObjectByName('doorR');
+      if (dl) dl.rotation.y = 0; if (dr) dr.rotation.y = 0;
+      this.mapId = tr.to;
+      this.applyMapVisibility(tr.to);
+      this.setMap(tr.to, tr.spawn);
+      this.setForm(tr.toK);
+      tr.done();
+    }
+    if (t >= T2) {
+      this.playerRoot.remove(tr.fx);
+      this.paint.uniforms.uFlash.value = 0;
+      this.transition = null;
+      this.inputLocked = false;
+      this.setForm(tr.toK);
+      this.camDist = 5.6;
+    }
+  }
+
+  /** 0 = 사람, 1 = 귀신. 중간값은 변신 중 */
+  setForm(k: number) {
+    this.ghostK = k;
+    if (!this.human || !this.ghostForm) return;
+    this.human.root.visible = k < 0.98;
+    this.ghostForm.root.visible = k > 0.02;
+    this.human.setGhost?.(Math.min(1, k * 1.15));
+    const gs = Math.max(0.001, k);
+    this.ghostForm.root.scale.setScalar(0.7 * (0.6 + 0.4 * gs));
+    const gm = this.ghostForm.root;
+    gm.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && (m.material as THREE.MeshToonMaterial).isMeshToonMaterial && m.userData.ownMat) (m.material as THREE.MeshToonMaterial).opacity = 0.5 * k + 0.02; });
   }
 
   setExploreActive(on: boolean) {
-    if (this.player) this.player.root.visible = on;
+    this.playerRoot.visible = on;
     if (this.boothUpper) { this.boothUpper.visible = !on; this.boothLantern.visible = !on; }
     this.queue.forEach((q) => (q.ch.root.visible = on && this.mapId === 'jeoseung'));
     if (!on) { this.moveInput = { x: 0, y: 0 }; this.setNearest(null); }
@@ -597,16 +806,29 @@ export class World {
 
   placePlayer(x: number, z: number, heading = Math.PI) {
     if (!this.player) return;
-    this.player.root.position.set(x, 0, z);
+    this.playerRoot.position.set(x, 0, z);
     this.playerHeading = heading;
-    this.player.root.rotation.y = heading;
-    this.followTarget.copy(this.player.root.position);
+    this.playerRoot.rotation.y = heading;
+    this.camYaw = heading + Math.PI;
+    this.followTarget.copy(this.playerRoot.position);
   }
 
   setMoveInput(x: number, y: number) {
     const l = Math.hypot(x, y);
     this.moveInput = l > 1 ? { x: x / l, y: y / l } : { x, y };
   }
+  setRun(on: boolean) { this.runHeld = on; }
+  jump() {
+    if (this.inputLocked || this.jumpY > 0.01 || this.shotName !== 'explore') return;
+    this.vy = this.ghostK > 0.5 ? 4.6 : 5.4;
+  }
+  /** 카메라 회전 (드래그) · 줌 (휠/핀치) */
+  orbit(dx: number, dy: number) {
+    this.camYaw -= dx * 0.0065;
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.0045, 0.08, 1.25);
+    this.lastDrag = this.clock.elapsedTime;
+  }
+  zoom(f: number) { this.camDist = THREE.MathUtils.clamp(this.camDist * f, 2.4, 11); }
 
   /** 오늘 줄 선 망자들 (앞에서부터) */
   setQueue(list: { id: string; look: CharacterLook; seed: number }[]) {
@@ -725,22 +947,44 @@ export class World {
     const pl = this.player;
     if (!pl) return;
     const root = pl.root;
-    const { x, y } = this.moveInput;
-    const moving = Math.hypot(x, y) > 0.08;
+    const { x, y } = this.inputLocked ? { x: 0, y: 0 } : this.moveInput;
+    const mag = Math.hypot(x, y);
+    const moving = mag > 0.08;
+    const run = moving && (this.runHeld || mag > 0.92);
+    // 카메라 기준 이동 (앞 = 카메라가 보는 방향)
+    const fx = -Math.sin(this.camYaw), fz = -Math.cos(this.camYaw);
+    const rx = Math.cos(this.camYaw), rz = -Math.sin(this.camYaw);
     if (moving) {
-      const speed = 2.7;
-      const next = root.position.clone().add(V(x * speed * dt, 0, -y * speed * dt));
+      const speed = (run ? 4.8 : 2.5) * Math.min(1, mag * 1.2);
+      const mvx = (rx * x + fx * y) * speed * dt, mvz = (rz * x + fz * y) * speed * dt;
+      const next = root.position.clone().add(V(mvx, 0, mvz));
       this.collide(next);
-      root.position.copy(next);
-      const want = Math.atan2(x, -y);
+      root.position.x = next.x; root.position.z = next.z;
+      const want = Math.atan2(mvx, mvz);
       let d = want - this.playerHeading;
       d = Math.atan2(Math.sin(d), Math.cos(d));
       this.playerHeading += d * Math.min(1, dt * 12);
-      this.walkPhase += dt * 11;
-    } else this.walkPhase = 0;
+      this.walkPhase += dt * (run ? 15 : 10);
+      // 일정 시간 카메라를 안 돌렸으면 캐릭터 뒤쪽으로 천천히 따라감
+      if (t - this.lastDrag > 1.6) {
+        let dy = this.playerHeading + Math.PI - this.camYaw;
+        dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        this.camYaw += dy * Math.min(1, dt * 1.4);
+      }
+    } else this.walkPhase += dt * 2;
+    // 점프 · 중력
+    this.vy -= 14 * dt;
+    this.jumpY = Math.max(0, this.jumpY + this.vy * dt);
+    if (this.jumpY === 0) this.vy = Math.max(0, this.vy);
+    const airborne = this.jumpY > 0.02;
+    const ghost = this.ghostK > 0.5;
+    const hover = ghost ? 0.14 + Math.sin(t * 2.2) * 0.05 : 0;
+    if (!this.transition) root.position.y = this.jumpY + hover + (!ghost && moving && !airborne ? Math.abs(Math.sin(this.walkPhase)) * (run ? 0.06 : 0.03) : 0);
     root.rotation.y = this.playerHeading;
-    root.position.y = moving ? Math.abs(Math.sin(this.walkPhase)) * 0.06 : 0;
-    root.rotation.z = moving ? Math.sin(this.walkPhase) * 0.05 : 0;
+    root.rotation.z = moving && !airborne ? Math.sin(this.walkPhase) * (run ? 0.04 : 0.025) : 0;
+    const form = ghost ? this.ghostForm : this.human;
+    const motion = airborne ? 'jump' : ghost ? (moving ? (run ? 'run' : 'float') : 'float') : moving ? (run ? 'run' : 'walk') : 'idle';
+    form?.setMotion?.(motion, this.walkPhase, ghost && moving ? 0.6 : 1);
     pl.update(t, dt);
 
     this.livingChars.forEach((c) => {
@@ -760,6 +1004,7 @@ export class World {
       this.guides[this.mapId]?.update(t, dt);
       this.taskObjs.forEach((g) => { g.rotation.y = t * 2; g.position.y = 0.9 + Math.sin(t * 3) * 0.08; });
     }
+    if (this.mapId === 'office') this.officeChars.forEach((c) => c.update(t, dt));
     this.evidenceObjs.forEach((g, id) => { g.rotation.y = t * 1.5; g.position.y = 0.6 + Math.sin(t * 2.4 + id.length) * 0.06; });
     // 망자들은 가까이 오면 플레이어를 바라본다
     this.queue.forEach((q) => {
@@ -798,6 +1043,9 @@ export class World {
       all.push({ id: 'decorate', kind: 'decorate', label: '재판장 꾸미기', x: -4.6 + o.x, z: 3.6 + o.z, r: 1.2 });
     } else if (this.mapId === 'shop') {
       all.push({ id: 'merchant', kind: 'merchant', label: '구름 할멈과 거래하기', x: o.x, z: -1.2 + o.z, r: 1.3 });
+    } else if (this.mapId === 'office') {
+      const spots: Record<string, [number, number, string]> = { archive: [-8, -5.0, '기록 열람하기'], interrogation: [0, -3.9, '사전 면담하기'], evidence: [8, -5.6, '증거 분석하기'], waiting: [-8, 4.6, '대기실 소문 듣기'], lounge: [0, 4.0, '차 마시며 쉬기'], yeomra: [8, 5.2, '염라대왕께 업무 보고'] };
+      OFFICE_ROOMS.forEach((r) => { const [x, z, label] = spots[r.id]; all.push({ id: r.id, kind: 'room', label, x: x + o.x, z: z + o.z, r: 1.6 }); });
     } else if (this.mapId === 'heaven' || this.mapId === 'reborn' || this.mapId === 'hell') {
       const m = this.mapId;
       all.push(...this.afterChars.filter((a) => a.place === m).map((a) => ({ id: a.id, kind: 'afterSoul' as const, label: '안부 묻기', x: a.ch.root.position.x + o.x, z: a.ch.root.position.z + o.z, r: 1.0 })));
@@ -875,6 +1123,35 @@ export class World {
     const ag = buildAfterGate();
     ag.position.set(4.2, 0, -8.1);
     this.jeo.add(ag);
+    const mg = buildMagicGate();
+    mg.position.set(-4.4, 0, -7.9);
+    this.jeo.add(mg);
+    const od = buildDoorway('本館', '#5a2a3a');
+    od.position.set(6.95, 0, 0.6);
+    od.rotation.y = -Math.PI / 2;
+    this.jeo.add(od);
+    // 관청 본관
+    const off = buildOffice();
+    off.position.copy(ORIGIN.office);
+    this.scene.add(off);
+    this.mapGroups.office = off;
+    const y2 = buildYeomra(YEOMRA_LOOK as unknown as CharacterLook);
+    y2.root.position.set(8, 0, 7.0);
+    y2.root.rotation.y = Math.PI;
+    off.add(y2.root);
+    this.officeChars.push(y2);
+    const st2 = buildDokkaebi();
+    st2.root.position.set(1.3, 0, 6.2);
+    st2.root.rotation.y = Math.PI + 0.5;
+    off.add(st2.root);
+    this.officeChars.push(st2);
+    [[-9.8, 3.6], [-6.2, 6.0], [-9.2, 6.0]].forEach(([x, z], i) => {
+      const gh = buildGhost(20 + i, 1.0);
+      gh.root.position.set(x, 0.85, z);
+      gh.root.rotation.y = Math.PI;
+      off.add(gh.root);
+      this.officeChars.push(gh);
+    });
     // 이승 사람들
     LIVING.forEach((n, i) => {
       const ch = buildHuman(n.look, 40 + i);
@@ -892,8 +1169,8 @@ export class World {
     (Object.keys(this.mapGroups) as MapKey[]).forEach((k) => (this.mapGroups[k].visible = k === m));
     this.livingChars.forEach((c) => (c.root.visible = m === 'iseung'));
     if (this.merchant) this.merchant.root.visible = m === 'shop';
-    const fog = { jeoseung: '#3d2c5c', iseung: '#3a3058', court: '#4a3048', shop: '#3a2c40', heaven: '#e8d8e0', reborn: '#2c3a4a', hell: '#4a1e28' }[m];
-    (this.scene.fog as THREE.FogExp2).density = m === 'jeoseung' ? 0.028 : m === 'iseung' ? 0.03 : m === 'heaven' ? 0.02 : 0.016;
+    const fog = { jeoseung: '#3d2c5c', iseung: '#3a3058', court: '#4a3048', shop: '#3a2c40', heaven: '#e8d8e0', reborn: '#2c3a4a', hell: '#4a1e28', office: '#3a2c3a' }[m];
+    (this.scene.fog as THREE.FogExp2).density = m === 'jeoseung' ? 0.028 : m === 'iseung' ? 0.022 : m === 'heaven' ? 0.02 : m === 'office' ? 0.01 : 0.016;
     if (this.shotName === 'explore') this.setMood(m === 'heaven' ? 'dawn' : m === 'hell' ? 'hell' : 'night');
     this.moodTarget.fog = new THREE.Color(fog);
   }
@@ -909,7 +1186,7 @@ export class World {
     this.queue.forEach((q) => (q.ch.root.visible = this.shotName === 'explore' && m === 'jeoseung'));
     this.orbObjs.forEach((g) => (g.visible = m === 'jeoseung'));
     this.coinObjs.forEach((g) => (g.visible = m === 'jeoseung'));
-    if (this.player) this.player.setTranslucent?.(m === 'iseung');
+    if (this.player && !this.transition) this.setForm(m === 'iseung' ? 0 : 1);
   }
 
   portalTarget(id: string) { return PORTALS.find((p) => p.id === id); }
@@ -931,6 +1208,7 @@ export class World {
   }
 
   animObjs: THREE.Object3D[] = [];
+  officeChars: Character[] = [];
   guides = {} as Record<'heaven' | 'reborn' | 'hell', Character>;
   afterChars: { id: string; place: 'heaven' | 'reborn' | 'hell'; ch: Character; seed: number }[] = [];
   taskObjs = new Map<string, THREE.Group>();
@@ -1099,13 +1377,32 @@ export class World {
 
   followShot(): Shot {
     const base = shotFor('explore', this.aspect());
-    const p = this.player ? this.player.root.position : V(0, 0, 0);
-    this.followTarget.lerp(V(p.x, 0, p.z), 0.12);
-    const f = this.followTarget;
-    const portrait = this.aspect() < 0.8;
-    const ox = ORIGIN[this.mapId].x;
-    const indoor = this.mapId === 'court' || this.mapId === 'shop';
-    return { pos: V(ox + (f.x - ox) * 0.85, portrait ? (indoor ? 6.2 : 5.0) : 4.4, f.z + (portrait ? 4.6 : 4.4)), target: V(f.x, 0.6, f.z - 0.5), fov: base.fov, centerY: base.centerY };
+    const p = this.player ? this.playerRoot.position : V(0, 0, 0);
+    this.followTarget.lerp(V(p.x, p.y * 0.5, p.z), 0.2);
+    const target = this.followTarget.clone().add(V(0, 1.05, 0));
+    const cp = Math.cos(this.camPitch), sp2 = Math.sin(this.camPitch);
+    const dir = V(Math.sin(this.camYaw) * cp, sp2, Math.cos(this.camYaw) * cp);
+    let dist = this.camDist;
+    // 카메라 충돌: 벽·건물에 가리면 캐릭터 쪽으로 당긴다
+    const grp = this.mapGroups[this.mapId];
+    if (grp) {
+      this.camRay.set(target, dir);
+      this.camRay.camera = this.camera;
+      this.camRay.far = dist;
+      const hits = this.camRay.intersectObject(grp, true);
+      for (const h of hits) {
+        const o = h.object as THREE.Mesh;
+        if (o.name === '__outline' || (o as unknown as THREE.Sprite).isSprite || (o as unknown as THREE.Points).isPoints) continue;
+        const mt = o.material as THREE.Material;
+        if (mt && (mt.transparent || mt.side === THREE.BackSide)) continue;
+        if (o.userData.noCam) continue;
+        dist = Math.max(1.2, h.distance - 0.35);
+        break;
+      }
+    }
+    const pos = target.clone().add(dir.multiplyScalar(dist));
+    pos.y = Math.max(0.35, pos.y);
+    return { pos, target, fov: base.fov, centerY: 0.5 };
   }
 
   /** 이번 프레임에 화면상 이 3D 위치가 어디에 있는지 (말풍선 위치용) */
@@ -1173,6 +1470,7 @@ export class World {
     const t = this.clock.elapsedTime;
 
     if (this.shotName === 'explore') {
+      this.updateTransition(dt);
       this.updateExplore(t, dt);
       this.camTo = this.followShot();
     }
@@ -1258,6 +1556,11 @@ export class World {
 
     this.effects = this.effects.filter((e) => e.update(t, dt));
     this.sky.position.copy(this.camera.position);
+    if (this.quality === 'high') {
+      const fp = this.shotName === 'explore' ? this.playerRoot.position : this.currentTarget;
+      this.moon.position.set(fp.x + 6, 14, fp.z + 8);
+      this.moon.target.position.set(fp.x, 0, fp.z);
+    }
     this.animObjs.forEach((o) => {
       if (!o.parent?.visible && !o.parent?.parent?.visible) return;
       if (o.name === 'wheel') o.rotation.z = t * 0.15;
@@ -1294,6 +1597,14 @@ function portraitBg(): THREE.Texture {
   ctx.beginPath(); ctx.moveTo(0, 210); ctx.quadraticCurveTo(120, 170, 240, 210); ctx.lineTo(240, 300); ctx.lineTo(0, 300); ctx.fill();
   bgTex = tex(c);
   return bgTex;
+}
+
+function readQuality(): 'high' | 'low' {
+  try {
+    const q = localStorage.getItem('jeoseung.quality');
+    if (q === 'high' || q === 'low') return q;
+  } catch { /* noop */ }
+  return /Mobi|Android|iPhone/i.test(navigator.userAgent) && (navigator.hardwareConcurrency ?? 8) <= 4 ? 'low' : 'high';
 }
 
 export const world = new World();

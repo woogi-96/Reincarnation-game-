@@ -26,6 +26,8 @@ export function loadGame(): { state: GameState; savedAt: number } | null {
     if (!state.retried) state.retried = [];
     if (!state.tasksDone) state.tasksDone = [];
     if (!state.gifts) state.gifts = [];
+    for (const k of ['restDays', 'reportDays', 'interviewed'] as const) if (!state[k]) (state as unknown as Record<string, unknown[]>)[k] = [];
+    if (typeof state.timeBuff !== 'number') state.timeBuff = 0;
     return { state, savedAt: f.savedAt };
   } catch {
     return null;

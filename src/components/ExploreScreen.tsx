@@ -11,6 +11,7 @@ import { RulesSheet } from './Sheets';
 import { NotebookSheet } from './Notebook';
 import { ShopSheet } from './Shop';
 import { DecorateMode } from './Decorate';
+import { EvidenceLabSheet, InterviewSheet, RecordsSheet } from './Office';
 import { RetrialSheet } from './Retrial';
 import { AFTER_MERCY, AFTER_OK, GUIDE_LINES, TASKS, afterWrongLines, placeOf, type AfterMap } from '../data/afterlife';
 import { allSouls } from '../data/days';
@@ -46,13 +47,39 @@ function Joystick() {
   );
 }
 
-const ACT_ICON: Record<string, string> = { booth: '判', orb: '✦', portal: '門', evidence: '證', merchant: '商', decorate: '飾', roster: '簿', task: '務', afterSoul: '話', guide: '問' };
+/** 카메라 드래그(회전) · 두 손가락 핀치(줌) 레이어 */
+function CameraLayer() {
+  const pts = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef(0);
+  return (
+    <div
+      className="cam-layer"
+      onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); }}
+      onPointerMove={(e) => {
+        const prev = pts.current.get(e.pointerId);
+        if (!prev) return;
+        pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pts.current.size === 2) {
+          const [a, b] = [...pts.current.values()];
+          const d = Math.hypot(a.x - b.x, a.y - b.y);
+          if (pinch.current) world.zoom(pinch.current / d);
+          pinch.current = d;
+        } else world.orbit(e.clientX - prev.x, e.clientY - prev.y);
+      }}
+      onPointerUp={(e) => { pts.current.delete(e.pointerId); pinch.current = 0; }}
+      onPointerCancel={(e) => { pts.current.delete(e.pointerId); pinch.current = 0; }}
+      onWheel={(e) => world.zoom(1 + e.deltaY * 0.0012)}
+    />
+  );
+}
+
+const ACT_ICON: Record<string, string> = { room: '室', booth: '判', orb: '✦', portal: '門', evidence: '證', merchant: '商', decorate: '飾', roster: '簿', task: '務', afterSoul: '話', guide: '問' };
 
 export function ExploreScreen() {
   const { s, dispatch } = useGame();
   const [near, setNear] = useState<Interactable | null>(null);
   const [dlg, setDlg] = useState<{ lines: Line[]; title?: string; after?: () => void } | null>(null);
-  const [panel, setPanel] = useState<'none' | 'rules' | 'notebook' | 'shop' | 'decorate'>('none');
+  const [panel, setPanel] = useState<'none' | 'rules' | 'notebook' | 'shop' | 'decorate' | 'records' | 'interview' | 'lab'>('none');
   const [fade, setFade] = useState(false);
   const [retrial, setRetrial] = useState<string | null>(null);
   const day = DAYS[s.day];
@@ -93,6 +120,12 @@ export function ExploreScreen() {
   const goMap = (id: string) => {
     const pt = world.portalTarget(id);
     if (!pt) return;
+    if (id === 'to-iseung' || id === 'to-jeo-1') {
+      // 마법 관문: 실제 3D 변신 연출 후 맵 전환
+      sfx.reveal();
+      world.portalSequence(id, () => dispatch({ type: 'MOVE_MAP', map: pt.to as MapId }));
+      return;
+    }
     sfx.page();
     setFade(true);
     setTimeout(() => {
@@ -117,6 +150,15 @@ export function ExploreScreen() {
       case 'decorate':
         setPanel('decorate');
         return;
+      case 'room': {
+        if (near.id === 'archive') setPanel('records');
+        else if (near.id === 'interrogation') setPanel('interview');
+        else if (near.id === 'evidence') setPanel('lab');
+        else if (near.id === 'lounge') setDlg({ lines: [{ who: 'staff', text: '심판관님, 국화차 한 잔 하세요. 마음이 차분해지면 판결도 빨라져요!' }], after: () => dispatch({ type: 'REST' }) });
+        else if (near.id === 'yeomra') setDlg({ lines: [{ who: 'yeomra', text: s.dayJudged > 0 ? `오늘 ${s.dayJudged}건 중 ${s.dayCorrect}건이 공정했군. 크흠, 결재해 주지.` : '보고할 판결이 아직 없지 않나? 일부터 하게.' }], after: () => dispatch({ type: 'REPORT' }) });
+        else if (near.id === 'waiting') setDlg({ lines: [{ who: 'ghost', text: ['대기실 소문: 오늘 온 망자 중에 봉투를 품은 사람이 있대요… 아, 아직 30일차는 아니구나.', '대기실 소문: 붉은 얼룩 카드 망자는 이승 마을에 흔적을 많이 남긴대요.', '대기실 소문: 얼룩 카드 회장님이 고아원 얘기만 나오면 헛기침을 한대요!', '대기실 소문: 오늘은 아는 얼굴이 올 거래요. 심판관님 표정이 궁금해요.', '대기실 소문: …오늘 대기 명단 맨 끝에 심판관님 이름이 있던데요?'][s.day] }] });
+        return;
+      }
       case 'merchant': {
         const owned = Object.values(s.inventory).reduce((a, b) => a + b, 0) + s.placements.length;
         setDlg({ lines: MERCHANT_LINES(s.day, owned), after: () => setPanel('shop') });
@@ -207,11 +249,13 @@ export function ExploreScreen() {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { keys.add(k); sync(); e.preventDefault(); }
-      if ((k === 'e' || k === ' ' || k === 'enter') && !e.repeat) { e.preventDefault(); interactRef.current(); }
+      if ((k === 'e' || k === 'enter') && !e.repeat) { e.preventDefault(); interactRef.current(); }
+      if (k === ' ' && !e.repeat) { e.preventDefault(); world.jump(); }
+      if (k === 'shift') world.setRun(true);
       if (k === 'j' && !e.repeat) setPanel((p) => (p === 'notebook' ? 'none' : 'notebook'));
       if (k === 'escape') setPanel('none');
     };
-    const up = (e: KeyboardEvent) => { keys.delete(e.key.toLowerCase()); sync(); };
+    const up = (e: KeyboardEvent) => { keys.delete(e.key.toLowerCase()); if (e.key === 'Shift') world.setRun(false); sync(); };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
@@ -226,6 +270,7 @@ export function ExploreScreen() {
     const upset = Object.entries(s.verdicts).filter(([, v]) => placeOf(v.verdict) === s.map && !['correct', 'mercy', 'retried'].includes(v.outcome)).length;
     objective = `${here === 0 ? '아직 이곳에 보낸 영혼이 없다.' : `내가 보낸 영혼 ${here}명`}${upset ? ` · 억울한 영혼 ${upset}명(재심 가능)` : ''}${s.tasksDone.includes(`${s.day}:${s.map}`) ? '' : ' · 오늘의 운영 과제가 있다'}`;
   }
+  else if (s.map === 'office') objective = '관청 본관: 기록 보관소·심문실·증거 조사실에서 재판을 준비하자. 휴게실에서 쉬면 다음 재판 시간이 늘어난다.';
   else if (s.map === 'court') objective = `판결석에 앉아 심판을 시작하자 · 남은 손님 ${remaining.length}명`;
   else objective = '구름으로 재판장을 꾸밀 물건을 사 보자.';
 
@@ -252,7 +297,8 @@ export function ExploreScreen() {
           {orbs.length > 0 && <> · ✦ 기억 구슬 {orbs.length}</>} · 손님 {remaining.length}
         </small>
       </div>
-      <div className="explore-spacer" />
+      <CameraLayer />
+      <div className="cam-hint">드래그: 시점 회전 · 휠/핀치: 줌{s.timeBuff ? ` · 다음 재판 +${s.timeBuff}초` : ''}</div>
       <div className="explore-controls">
         <Joystick />
         <div className="explore-right">
@@ -260,6 +306,8 @@ export function ExploreScreen() {
             <Btn kind="wood" className="rules-mini" onClick={() => setPanel('notebook')}>수첩</Btn>
             <Btn kind="wood" className="rules-mini" onClick={() => setPanel('rules')}>규칙서</Btn>
           </div>
+          <div className="act-row">
+          <button type="button" className="jump-btn" onPointerDown={(e) => { e.preventDefault(); world.jump(); }} aria-label="점프">躍<small>점프</small></button>
           <button
             type="button"
             className={`act ${near ? 'ready' : ''} ${near ? `k-${near.kind}` : ''}`}
@@ -269,12 +317,16 @@ export function ExploreScreen() {
             <span className="act-icon">{near ? ACT_ICON[near.kind] ?? '話' : '·'}</span>
             <span className="act-label">{near ? (near.kind === 'booth' && remaining.length === 0 ? '손님 없음' : near.label) : '가까이 가기'}</span>
           </button>
+          </div>
         </div>
       </div>
       {dlg && <DialogueBox lines={dlg.lines} title={dlg.title} onDone={() => { const a = dlg.after; setDlg(null); a?.(); }} />}
       {panel === 'rules' && <RulesSheet onClose={() => setPanel('none')} />}
       {panel === 'notebook' && <NotebookSheet onClose={() => setPanel('none')} />}
       {panel === 'shop' && <ShopSheet onClose={() => setPanel('none')} />}
+      {panel === 'records' && <RecordsSheet onClose={() => setPanel('none')} />}
+      {panel === 'interview' && <InterviewSheet onClose={() => setPanel('none')} />}
+      {panel === 'lab' && <EvidenceLabSheet onClose={() => setPanel('none')} />}
       {fade && <div className="map-fade" />}
       {retrial && <RetrialSheet soulId={retrial} onClose={() => setRetrial(null)} />}
     </div>

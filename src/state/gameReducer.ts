@@ -64,6 +64,11 @@ export interface GameState {
   tasksDone: string[];
   gifts: string[];
   toast?: { text: string; id: number };
+  /** 휴게실 휴식 → 다음 재판 시간 보너스(초) */
+  timeBuff: number;
+  restDays: number[];
+  reportDays: number[];
+  interviewed: string[];
 }
 
 export type Action =
@@ -94,6 +99,9 @@ export type Action =
   | { type: 'LOAD'; state: GameState }
   | { type: 'RETRIAL'; soulId: string; verdict: Verdict }
   | { type: 'TASK'; place: AfterMap }
+  | { type: 'REST' }
+  | { type: 'REPORT' }
+  | { type: 'INTERVIEW'; soulId: string; reveal: boolean }
   | { type: 'NEXT' }
   | { type: 'NEXT_DAY' }
   | { type: 'RESTART' }
@@ -140,6 +148,10 @@ export const initialState: GameState = {
   retried: [],
   tasksDone: [],
   gifts: [],
+  timeBuff: 0,
+  restDays: [],
+  reportDays: [],
+  interviewed: [],
 };
 
 /** 염라대왕의 업적 선물 — 조건을 처음 달성하면 희귀 장식을 준다 */
@@ -159,7 +171,8 @@ export function applyGifts(s: GameState): GameState {
 
 function soulReset(s: GameState): Partial<GameState> {
   return {
-    timeLeft: DAYS[s.day].time,
+    timeLeft: DAYS[s.day].time + s.timeBuff,
+    timeBuff: 0,
     revealed: !!s.daySouls[s.idx] && s.revealedIds.includes(s.daySouls[s.idx].id),
     askedIds: [],
     asked: 0,
@@ -275,6 +288,21 @@ function reduce(s: GameState, a: Action): GameState {
       if (s.tasksDone.includes(key)) return s;
       const t = TASKS[a.place];
       return { ...s, tasksDone: [...s.tasksDone, key], coins: s.coins + t.reward, cloudLog: [...s.cloudLog, { day: s.day, label: `운영: ${t.name}`, amount: t.reward }], toast: { text: `${t.name} 완료! (구름 +${t.reward})`, id: Date.now() } };
+    }
+    case 'REST':
+      if (s.restDays.includes(s.day)) return { ...s, toast: { text: '오늘은 이미 쉬었다. 깨비: "또 쉬시게요?"', id: Date.now() } };
+      return { ...s, restDays: [...s.restDays, s.day], timeBuff: 10, toast: { text: '따뜻한 국화차 한 잔. 다음 재판 제한 시간 +10초!', id: Date.now() } };
+    case 'REPORT': {
+      if (s.reportDays.includes(s.day)) return { ...s, toast: { text: '오늘 보고는 이미 올렸다.', id: Date.now() } };
+      if (s.dayJudged === 0) return { ...s, toast: { text: '염라대왕: "보고할 판결이 없지 않나? 일부터 하게."', id: Date.now() } };
+      const amt = s.dayCorrect * 15 + 10;
+      return { ...s, reportDays: [...s.reportDays, s.day], coins: s.coins + amt, cloudLog: [...s.cloudLog, { day: s.day, label: '염라대왕 업무 보고 결재', amount: amt }], toast: { text: `업무 보고 결재 완료! 염라의 구름 +${amt}`, id: Date.now() } };
+    }
+    case 'INTERVIEW': {
+      if (s.interviewed.includes(a.soulId)) return s;
+      const soul = s.daySouls.find((k) => k.id === a.soulId);
+      const reveal = a.reveal && !!soul?.stain && !s.revealedIds.includes(a.soulId);
+      return { ...s, interviewed: [...s.interviewed, a.soulId], revealedIds: reveal ? [...s.revealedIds, a.soulId] : s.revealedIds, toast: reveal ? { text: '사전 면담에서 진실이 드러났다! 재판 때 진짜 기록이 보입니다.', id: Date.now() } : s.toast };
     }
     case 'TOAST':
       return { ...s, toast: { text: a.text, id: Date.now() } };

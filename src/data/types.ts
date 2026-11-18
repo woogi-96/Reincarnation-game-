@@ -38,7 +38,7 @@ export interface CharacterLook {
   blush?: boolean;
   earrings?: boolean;
   scar?: boolean;
-  pose?: 'counter' | 'clasp' | 'arms' | 'hold';
+  pose?: 'counter' | 'clasp' | 'arms' | 'hold' | 'walk';
   prop?: 'none' | 'dog' | 'envelope' | 'book' | 'phone' | 'flower';
   hat?: 'none' | 'cap' | 'jeoseung' | 'beanie';
 }

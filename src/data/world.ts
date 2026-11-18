@@ -5,15 +5,16 @@
  */
 import type { Line } from './story';
 
-export type MapId = 'iseung' | 'jeoseung' | 'court' | 'shop' | 'heaven' | 'reborn' | 'hell';
+export type MapId = 'iseung' | 'jeoseung' | 'court' | 'shop' | 'heaven' | 'reborn' | 'hell' | 'office';
 export const MAP_NAME: Record<MapId, string> = {
-  iseung: '이승 · 달빛 골목',
+  iseung: '이승 · 달빛 마을',
   jeoseung: '저승 관청 마당',
   court: '나의 재판장',
   shop: '저승 상점 · 구름당',
   heaven: '천국 · 연화원',
   reborn: '환생 대기소',
   hell: '지옥 · 교화원',
+  office: '저승 관청 본관',
 };
 
 // ───────────────────────── 증거 ─────────────────────────
@@ -32,27 +33,27 @@ export interface Evidence {
 
 export const EVIDENCE: Evidence[] = [
   // 1일차 — 박순자
-  { id: 'ev-sunja-roster', soulId: 'park-sunja', day: 0, kind: 'doc', name: '급식소 봉사 명부', desc: '1994년부터 30년 치. 매주 화·목 "박순자" 이름이 빠짐없이 적혀 있다.', x: 6.4, z: -2.6, find: [{ who: 'narr', text: '경로당 게시판 아래, 손때 묻은 명부. 30년 동안 단 한 주도 빠지지 않은 이름.' }] },
-  { id: 'ev-sunja-hwatu', soulId: 'park-sunja', day: 0, kind: 'object', name: '고쳐 쓴 화투 점수표', desc: '연필로 두 번 고친 흔적. 옆에 "붕어빵 값"이라는 메모.', x: 4.0, z: -3.0, find: [{ who: 'narr', text: '구겨진 화투 점수표. 숫자를 지우고 고친 흔적이 두 군데. 구석에 "붕어빵 값"이라고 적혀 있다.' }] },
+  { id: 'ev-sunja-roster', soulId: 'park-sunja', day: 0, kind: 'doc', name: '급식소 봉사 명부', desc: '1994년부터 30년 치. 매주 화·목 "박순자" 이름이 빠짐없이 적혀 있다.', x: 6.6, z: -4.6, find: [{ who: 'narr', text: '경로당 게시판 아래, 손때 묻은 명부. 30년 동안 단 한 주도 빠지지 않은 이름.' }] },
+  { id: 'ev-sunja-hwatu', soulId: 'park-sunja', day: 0, kind: 'object', name: '고쳐 쓴 화투 점수표', desc: '연필로 두 번 고친 흔적. 옆에 "붕어빵 값"이라는 메모.', x: 4.6, z: -4.4, find: [{ who: 'narr', text: '구겨진 화투 점수표. 숫자를 지우고 고친 흔적이 두 군데. 구석에 "붕어빵 값"이라고 적혀 있다.' }] },
   // 1일차 — 최강철
-  { id: 'ev-gang-payslip', soulId: 'choi-gangcheol', day: 0, kind: 'doc', name: '밀린 월급 독촉 문자', desc: '직원들이 보낸 문자 46통. 같은 날 사장은 새 외제차를 계약했다.', x: -1.0, z: 4.2, find: [{ who: 'narr', text: '회사 앞에 떨어진 휴대폰. "사장님, 석 달째예요." 같은 날짜, 외제차 계약서 사진.' }] },
+  { id: 'ev-gang-payslip', soulId: 'choi-gangcheol', day: 0, kind: 'doc', name: '밀린 월급 독촉 문자', desc: '직원들이 보낸 문자 46통. 같은 날 사장은 새 외제차를 계약했다.', x: 1.6, z: 2.9, find: [{ who: 'narr', text: '회사 앞에 떨어진 휴대폰. "사장님, 석 달째예요." 같은 날짜, 외제차 계약서 사진.' }] },
   // 8일차 — 한지수 · 강도윤 · 오진수
-  { id: 'ev-jisu-letter', soulId: 'han-jisu', day: 1, kind: 'doc', name: '구조된 아이의 편지', desc: '삐뚤빼뚤한 글씨. "누나 덕분에 살았어요. 하늘나라에서 꼭 행복하세요."', x: 10.4, z: -1.8, find: [{ who: 'narr', text: '강변 난간에 국화 한 다발과 편지. "누나 덕분에 살았어요." 크레파스로 그린 누나 얼굴이 웃고 있다.' }] },
-  { id: 'ev-doyun-cctv', soulId: 'kang-doyun', day: 1, kind: 'photo', name: '강변 CCTV 영상 캡처', desc: '불어난 강물로 뛰어드는 노인. 품에 젖은 강아지를 안고 기어 나온다.', x: 10.4, z: 2.2, find: [{ who: 'narr', text: '강변 관리소 모니터. 아무도 움직이지 않던 그때, 지팡이를 던지고 물에 뛰어드는 노인이 보인다.' }] },
-  { id: 'ev-jinsu-chat', soulId: 'oh-jinsu', day: 1, kind: 'doc', name: '피해자 단톡방 캡처', desc: '"원금 돌려 달라고 하면 가족 신상 푼다." 오진수가 보낸 메시지.', x: 0.2, z: 3.2, find: [{ who: 'narr', text: '태식산업 앞 벤치에 버려진 휴대폰. 300명 피해자 단톡방. "신고하면 가족 신상 푼다"는 메시지가 고정되어 있다.' }] },
+  { id: 'ev-jisu-letter', soulId: 'han-jisu', day: 1, kind: 'doc', name: '구조된 아이의 편지', desc: '삐뚤빼뚤한 글씨. "누나 덕분에 살았어요. 하늘나라에서 꼭 행복하세요."', x: 8.8, z: 7.7, find: [{ who: 'narr', text: '강변 난간에 국화 한 다발과 편지. "누나 덕분에 살았어요." 크레파스로 그린 누나 얼굴이 웃고 있다.' }] },
+  { id: 'ev-doyun-cctv', soulId: 'kang-doyun', day: 1, kind: 'photo', name: '강변 CCTV 영상 캡처', desc: '불어난 강물로 뛰어드는 노인. 품에 젖은 강아지를 안고 기어 나온다.', x: 11.2, z: 7.7, find: [{ who: 'narr', text: '강변 관리소 모니터. 아무도 움직이지 않던 그때, 지팡이를 던지고 물에 뛰어드는 노인이 보인다.' }] },
+  { id: 'ev-jinsu-chat', soulId: 'oh-jinsu', day: 1, kind: 'doc', name: '피해자 단톡방 캡처', desc: '"원금 돌려 달라고 하면 가족 신상 푼다." 오진수가 보낸 메시지.', x: 10.4, z: 1.6, find: [{ who: 'narr', text: '태식산업 앞 벤치에 버려진 휴대폰. 300명 피해자 단톡방. "신고하면 가족 신상 푼다"는 메시지가 고정되어 있다.' }] },
   // 30일차 — 김만수 · 고말순 · 마동팔 · 황금철
-  { id: 'ev-mansu-letter', soulId: 'kim-mansu', day: 3, kind: 'doc', name: '부장의 시말서 사본', desc: '"본 사고의 책임은 전적으로 부장인 본인에게 있음." 막내의 실수가 적힌 날짜.', x: 6.2, z: 3.0, find: [{ who: 'narr', text: '한빛상사 인사팀 서랍. 막내가 실수한 날짜, 부장 이름으로 된 시말서. "책임은 전적으로 본인에게 있음."' }] },
-  { id: 'ev-malsun-ledger', soulId: 'go-malsun', day: 3, kind: 'doc', name: '할매국밥 외상 장부', desc: '"고말순 할머니 — 받지 말 것." 사장의 글씨. 옆에 손녀 학비 송금 영수증.', x: 2.6, z: 3.2, find: [{ who: 'narr', text: '국밥집 계산대의 외상 장부. 할머니 이름 옆에 사장이 적어 둔 메모: "받지 말 것. 손녀 학비 보내시느라."' }] },
-  { id: 'ev-dongpal-deal', soulId: 'ma-dongpal', day: 3, kind: 'doc', name: '보험 합의서', desc: '가짜 진단서로 받아 낸 합의금. 서명란에 마동팔.', x: -1.2, z: 3.2, find: [{ who: 'narr', text: '병원 앞 쓰레기통에 구겨진 합의서. 멀쩡히 걸어 다니던 날짜의 "전치 8주" 진단서가 붙어 있다.' }] },
+  { id: 'ev-mansu-letter', soulId: 'kim-mansu', day: 3, kind: 'doc', name: '부장의 시말서 사본', desc: '"본 사고의 책임은 전적으로 부장인 본인에게 있음." 막내의 실수가 적힌 날짜.', x: 0.2, z: 3.0, find: [{ who: 'narr', text: '한빛상사 인사팀 서랍. 막내가 실수한 날짜, 부장 이름으로 된 시말서. "책임은 전적으로 본인에게 있음."' }] },
+  { id: 'ev-malsun-ledger', soulId: 'go-malsun', day: 3, kind: 'doc', name: '할매국밥 외상 장부', desc: '"고말순 할머니 — 받지 말 것." 사장의 글씨. 옆에 손녀 학비 송금 영수증.', x: -4.0, z: 2.9, find: [{ who: 'narr', text: '국밥집 계산대의 외상 장부. 할머니 이름 옆에 사장이 적어 둔 메모: "받지 말 것. 손녀 학비 보내시느라."' }] },
+  { id: 'ev-dongpal-deal', soulId: 'ma-dongpal', day: 3, kind: 'doc', name: '보험 합의서', desc: '가짜 진단서로 받아 낸 합의금. 서명란에 마동팔.', x: -6.4, z: 2.2, find: [{ who: 'narr', text: '병원 앞 쓰레기통에 구겨진 합의서. 멀쩡히 걸어 다니던 날짜의 "전치 8주" 진단서가 붙어 있다.' }] },
   // 15일차 — 장은영
-  { id: 'ev-eun-cctv', soulId: 'jang-eunyoung', day: 2, kind: 'photo', name: '마트 CCTV 캡처', desc: '가방에 넣은 것은 분유 두 통과 기저귀 한 팩뿐. 다섯 번 모두 같은 물건.', x: -7.0, z: -2.4, find: [{ who: 'narr', text: '마트 사무실 모니터. 새벽 4시, 아기 띠를 멘 여자가 분유만 가방에 넣는다. 다섯 번 모두.' }] },
-  { id: 'ev-eun-wage', soulId: 'jang-eunyoung', day: 2, kind: 'doc', name: '석 달 밀린 급여명세서', desc: '편의점·식당·물류센터. 세 곳 모두 급여 미지급.', x: -2.2, z: -2.8, find: [{ who: 'narr', text: '반지하 방 냉장고에 붙은 명세서 세 장. "미지급" 도장이 찍혀 있다. 냉장고 안은 텅 비었다.' }] },
-  { id: 'ev-eun-memo', soulId: 'jang-eunyoung', day: 2, kind: 'object', name: '계산대에 남긴 쪽지', desc: '"꼭 갚을게요. 죄송합니다." 영수증 다섯 장이 클립으로 묶여 있다.', x: -5.4, z: -2.2, find: [{ who: 'narr', text: '계산대 밑 상자 속 쪽지. "꼭 갚을게요. 죄송합니다." 훔친 물건 값을 적은 영수증이 꼼꼼히 묶여 있다.' }] },
+  { id: 'ev-eun-cctv', soulId: 'jang-eunyoung', day: 2, kind: 'photo', name: '마트 CCTV 캡처', desc: '가방에 넣은 것은 분유 두 통과 기저귀 한 팩뿐. 다섯 번 모두 같은 물건.', x: -9.4, z: -4.6, find: [{ who: 'narr', text: '마트 사무실 모니터. 새벽 4시, 아기 띠를 멘 여자가 분유만 가방에 넣는다. 다섯 번 모두.' }] },
+  { id: 'ev-eun-wage', soulId: 'jang-eunyoung', day: 2, kind: 'doc', name: '석 달 밀린 급여명세서', desc: '편의점·식당·물류센터. 세 곳 모두 급여 미지급.', x: -4.2, z: -4.6, find: [{ who: 'narr', text: '반지하 방 냉장고에 붙은 명세서 세 장. "미지급" 도장이 찍혀 있다. 냉장고 안은 텅 비었다.' }] },
+  { id: 'ev-eun-memo', soulId: 'jang-eunyoung', day: 2, kind: 'object', name: '계산대에 남긴 쪽지', desc: '"꼭 갚을게요. 죄송합니다." 영수증 다섯 장이 클립으로 묶여 있다.', x: -8.0, z: -4.4, find: [{ who: 'narr', text: '계산대 밑 상자 속 쪽지. "꼭 갚을게요. 죄송합니다." 훔친 물건 값을 적은 영수증이 꼼꼼히 묶여 있다.' }] },
   // 15일차 — 문태식
-  { id: 'ev-moon-guestbook', soulId: 'moon-taesik', day: 2, kind: 'doc', name: '햇살 보육원 방명록', desc: '10년간 "문태식" 서명은 단 한 번. 그날 기자 세 명이 함께 왔다.', x: -6.2, z: 3.4, find: [{ who: 'narr', text: '보육원 현관의 낡은 방명록. 회장님 서명은 딱 한 번. 바로 아래 "○○일보 기자" 세 줄.' }] },
-  { id: 'ev-moon-ledger', soulId: 'moon-taesik', day: 2, kind: 'doc', name: '재단 이중 장부', desc: '장학금 지급 0원. 회장 개인 계좌로 매달 이체.', x: 1.6, z: 3.6, find: [{ who: 'narr', text: '재단 빌딩 서랍 깊숙한 곳의 장부. 장학금 지급 "0원". 대신 회장 개인 계좌로 매달 큰돈이 빠져나갔다.' }] },
+  { id: 'ev-moon-guestbook', soulId: 'moon-taesik', day: 2, kind: 'doc', name: '햇살 보육원 방명록', desc: '10년간 "문태식" 서명은 단 한 번. 그날 기자 세 명이 함께 왔다.', x: -9.2, z: 2.9, find: [{ who: 'narr', text: '보육원 현관의 낡은 방명록. 회장님 서명은 딱 한 번. 바로 아래 "○○일보 기자" 세 줄.' }] },
+  { id: 'ev-moon-ledger', soulId: 'moon-taesik', day: 2, kind: 'doc', name: '재단 이중 장부', desc: '장학금 지급 0원. 회장 개인 계좌로 매달 이체.', x: 1.4, z: -4.6, find: [{ who: 'narr', text: '재단 빌딩 서랍 깊숙한 곳의 장부. 장학금 지급 "0원". 대신 회장 개인 계좌로 매달 큰돈이 빠져나갔다.' }] },
   // 15일차 — 유하늘
-  { id: 'ev-yoo-diary', soulId: 'yoo-haneul', day: 2, kind: 'doc', name: '신입 사원의 일기', desc: '"오늘도 부장이 소리를 질렀다. 하늘 선배가 막아 줬다. 선배가 없었으면 나는…"', x: 6.6, z: 3.2, find: [{ who: 'narr', text: '회사 앞 벤치에 놓인 일기장. 몇 달 치 괴롭힘의 기록. 마지막 장: "하늘 선배가 나 대신 맞서 줬다."' }] },
+  { id: 'ev-yoo-diary', soulId: 'yoo-haneul', day: 2, kind: 'doc', name: '신입 사원의 일기', desc: '"오늘도 부장이 소리를 질렀다. 하늘 선배가 막아 줬다. 선배가 없었으면 나는…"', x: 2.8, z: 2.6, find: [{ who: 'narr', text: '회사 앞 벤치에 놓인 일기장. 몇 달 치 괴롭힘의 기록. 마지막 장: "하늘 선배가 나 대신 맞서 줬다."' }] },
 ];
 
 // ───────────────────────── 재판 증언 & 증거 제시 ─────────────────────────
@@ -139,14 +140,14 @@ export interface LivingNpc {
 const sk = { fair: '#f6dcc6', warm: '#efc9a8', tan: '#dcae86', old: '#ecc8ad' };
 export const LIVING: LivingNpc[] = [
   {
-    id: 'npc-mart', name: '행복마트 사장', x: -6.4, z: -1.0,
-    look: { gender: 'm', age: 'mid', skin: sk.tan, hair: '#2a2420', hairStyle: 'short', outfit: 'apron', color: '#3d6b5a', accent: '#efe5cf', eyes: 'gentle', mustache: true, pose: 'arms' },
+    id: 'npc-mart', name: '행복마트 사장', x: -9.8, z: -3.0,
+    look: { gender: 'm', age: 'mid', skin: sk.tan, hair: '#2a2420', hairStyle: 'short', outfit: 'apron', color: '#3d6b5a', accent: '#efe5cf', eyes: 'gentle', mustache: true, pose: 'walk' },
     lines: (d) => d === 2
       ? [{ who: 'npc-mart', text: '은영 씨요? 알죠. 매번 분유만 들고 가서… 신고는 본사 지시라 어쩔 수 없었어요.' }, { who: 'npc-mart', text: '쪽지랑 영수증은 계산대 밑 상자에 그대로 있어요. 차마 못 버리겠더라고.' }]
       : [{ who: 'npc-mart', text: '24시간 영업이라 밤에 별일 다 봐요. 요즘 동네가 좀 쓸쓸하네요.' }],
   },
   {
-    id: 'npc-granny', name: '경로당 김 할머니', x: 5.0, z: -1.4,
+    id: 'npc-granny', name: '경로당 김 할머니', x: 5.4, z: -3.4,
     look: { gender: 'f', age: 'old', skin: sk.old, hair: '#e2ddd6', hairStyle: 'bun', outfit: 'hanbok_f', color: '#8ab0d0', accent: '#5a4a7a', eyes: 'gentle', blush: true, pose: 'clasp' },
     lines: (d) => d === 0
       ? [{ who: 'npc-granny', text: '순자 언니? 30년을 급식소에서 국 펐지. 명부 보면 알 겨. 게시판 밑에 있어.' }, { who: 'npc-granny', text: '화투는 좀 속였지. 그 돈으로 붕어빵 사서 다 같이 먹었어. 호호.' }]
@@ -154,14 +155,14 @@ export const LIVING: LivingNpc[] = [
       : [{ who: 'npc-granny', text: '순자 언니 없으니 경로당이 휑혀. 언니 몫까지 오래 살아야지.' }],
   },
   {
-    id: 'npc-director', name: '햇살 보육원 원장', x: -4.6, z: 2.6,
+    id: 'npc-director', name: '햇살 보육원 원장', x: -8.0, z: 2.0,
     look: { gender: 'f', age: 'mid', skin: sk.warm, hair: '#4a3a34', hairStyle: 'bob', outfit: 'cardigan', color: '#d9a86a', accent: '#f4efe2', glasses: true, eyes: 'gentle', pose: 'clasp' },
     lines: (d) => d === 2
       ? [{ who: 'npc-director', text: '문 회장님이요? 사진 찍을 때 딱 한 번 오셨어요. 방명록 보시면 아실 거예요.' }, { who: 'npc-director', text: '재단에서 장학금이 왔다는 얘기는… 한 번도 못 들었어요.' }]
       : [{ who: 'npc-director', text: '아이들이 자고 있어요. 조용히 둘러보세요.' }],
   },
   {
-    id: 'npc-rookie', name: '신입 사원 지호', x: 4.8, z: 2.4,
+    id: 'npc-rookie', name: '신입 사원 지호', x: 2.6, z: 1.6,
     look: { gender: 'f', age: 'young', skin: sk.fair, hair: '#2b2224', hairStyle: 'ponytail', outfit: 'office', color: '#f2efe8', accent: '#6a3a5a', eyes: 'round', pose: 'clasp' },
     lines: (d) => d === 2
       ? [{ who: 'npc-rookie', text: '하늘 선배는 폭행범이 아니에요! 저를 지켜 주다가… 아무도 제 말을 안 믿어 줬어요.' }, { who: 'npc-rookie', text: '제 일기장, 벤치에 두고 왔어요. 거기 다 적혀 있어요.' }]
@@ -169,7 +170,14 @@ export const LIVING: LivingNpc[] = [
       : [{ who: 'npc-rookie', text: '오늘도 야근이에요. …선배 생각이 나요.' }],
   },
   {
-    id: 'npc-kid', name: '골목 꼬마 다온', x: 0.6, z: -0.6,
+    id: 'npc-tteok', name: '장터 떡집 아주머니', x: 9.4, z: 1.4,
+    look: { gender: 'f', age: 'mid', skin: sk.warm, hair: '#3a2a24', hairStyle: 'bun', outfit: 'apron', color: '#e0a040', accent: '#f6ead2', eyes: 'gentle', blush: true, pose: 'walk' },
+    lines: (d) => [
+      { who: 'npc-tteok', text: d === 1 ? '코인 한다던 진수 총각 알지? 피해자들이 장터 구석에서 단톡방 캡처를 돌려 보더라고.' : d === 3 ? '말순 할매가 국밥집 외상을 달고 다녔다고? 사장님이 받을 생각이 없었어. 그 집 장부를 봐.' : '떡 한 조각 들고 가. …아이고, 유령이라 못 먹는구나!' },
+    ],
+  },
+  {
+    id: 'npc-kid', name: '골목 꼬마 다온', x: -1.0, z: -1.0,
     look: { gender: 'm', age: 'young', skin: sk.fair, hair: '#3a2a24', hairStyle: 'spiky', outfit: 'padding', color: '#e0b84a', accent: '#3a5a8a', eyes: 'round', blush: true, pose: 'counter' },
     lines: (d) => [
       { who: 'npc-kid', text: d === 0 ? '형, 투명해! 유령이야? 우와, 멋지다!' : d === 1 ? '형! 강가에서 누나가 우리 반 친구를 구했대. 할아버지는 강아지를 구했고! 강변(동쪽 끝)에 가 봐.' : '또 왔네, 유령 형! 오늘은 무슨 일 조사해?' },
