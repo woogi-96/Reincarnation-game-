@@ -8,6 +8,7 @@ import { world } from '../three/world';
 import { sfx } from '../audio/sfx';
 import { Btn, Hanji, Portrait, Seal, VERDICT_META } from './common';
 import { EvidenceSheet, InterrogateSheet, RulesSheet } from './Sheets';
+import { TrialGuide } from './TrialGuide';
 import { TRIALS } from '../data/world';
 
 function Hud() {
@@ -64,9 +65,11 @@ function SpeechBubble() {
   const lastNpc = [...s.chatLog].reverse().find((l) => l.role === 'npc');
   const text = s.lastResult?.outcome === 'timeout' ? '…너무하네. 기다리다 지쳤소.' : lastNpc?.text ?? soul.words;
   const offer = !!soul.bribe && !s.bribeTaken && !s.locked;
+  // 질문 답을 기다릴 때만 '…' (튜토리얼·도장 대기 중에는 원래 대사 유지)
+  const typing = s.waiting && s.sheet !== 'none';
   return (
-    <div className={`bubble ${s.waiting ? 'typing' : ''}`} key={text}>
-      <p>{s.waiting ? <span className="dots"><i /><i /><i /></span> : text}</p>
+    <div className={`bubble ${typing ? 'typing' : ''}`} key={text}>
+      <p>{typing ? <span className="dots"><i /><i /><i /></span> : text}</p>
       {offer && (
         <div className="bribe">
           <span>✉ 봉투를 내민다 · 구름 {soul.bribe}</span>
@@ -308,17 +311,18 @@ export function PlayScreen() {
         <SoulCard />
       </div>
       <div className="tools">
-        <Btn kind="wood" disabled={!canAsk} onClick={() => dispatch({ type: 'OPEN_SHEET', sheet: 'ask' })}>
+        <Btn kind="wood" data-tut="ask" disabled={!canAsk} onClick={() => dispatch({ type: 'OPEN_SHEET', sheet: 'ask' })}>
           問 질문 <small>{s.asked}/{MAX_QUESTIONS}</small>
         </Btn>
-        <Btn kind="wood" className={TRIALS[soul.id] ? 'has-ev' : ''} onClick={() => dispatch({ type: 'OPEN_SHEET', sheet: 'evidence' })} disabled={s.locked}>
+        <Btn kind="wood" data-tut="evidence" className={TRIALS[soul.id] ? 'has-ev' : ''} onClick={() => dispatch({ type: 'OPEN_SHEET', sheet: 'evidence' })} disabled={s.locked}>
           證 증거 제시
         </Btn>
-        <Btn kind="wood" onClick={() => dispatch({ type: 'OPEN_SHEET', sheet: 'rules' })} disabled={s.locked}>
+        <Btn kind="wood" data-tut="rules" onClick={() => dispatch({ type: 'OPEN_SHEET', sheet: 'rules' })} disabled={s.locked}>
           규칙서
         </Btn>
       </div>
       <div className="bottom-bar">{s.locked && s.lastResult ? <ResultBox /> : <VerdictBar />}</div>
+      <TrialGuide />
       {s.sheet === 'ask' && <InterrogateSheet />}
       {s.sheet === 'rules' && <RulesSheet />}
       {s.sheet === 'evidence' && <EvidenceSheet />}

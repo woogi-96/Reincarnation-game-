@@ -14,12 +14,13 @@ export function speakerName(who: string): string {
 }
 
 /** 비주얼노벨식 대화창 — 탭하면 다음 줄 (글자가 다 나오기 전이면 즉시 완성) */
-export function DialogueBox({ lines, onDone, title }: { lines: Line[]; onDone: () => void; title?: string }) {
+export function DialogueBox({ lines, onDone, title, onStep, place }: { lines: Line[]; onDone: () => void; title?: string; onStep?: (i: number) => void; place?: 'top' }) {
   const { portraits } = useGame();
   const [i, setI] = useState(0);
   const [shown, setShown] = useState(0);
   const line = lines[Math.min(i, lines.length - 1)];
   const full = line?.text ?? '';
+  useEffect(() => { onStep?.(i); }, [i]);
   useEffect(() => {
     setShown(0);
     if (!line) return;
@@ -40,7 +41,7 @@ export function DialogueBox({ lines, onDone, title }: { lines: Line[]; onDone: (
   const narr = line.who === 'narr';
   const pk = PORTRAIT_KEY[line.who] ?? line.who;
   return (
-    <div className="dlg-layer" onClick={next} role="dialog" aria-live="polite">
+    <div className={`dlg-layer ${place === 'top' ? 'top' : ''}`} onClick={next} role="dialog" aria-live="polite">
       <div className={`dlg ${narr ? 'narr' : ''} dlg-${line.who in PORTRAIT_KEY ? line.who : 'soul'}`}>
         {title && i === 0 && <div className="dlg-title">{title}</div>}
         {!narr && (

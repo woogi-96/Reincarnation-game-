@@ -66,6 +66,8 @@ export interface GameState {
   toast?: { text: string; id: number };
   /** '두 가지 모습' 안내를 봤는지 */
   seenForms: boolean;
+  /** 재판 안내를 본 항목 (trial · save · stain · bribe · self) */
+  seenGuides: string[];
   /** 휴게실 휴식 → 다음 재판 시간 보너스(초) */
   timeBuff: number;
   restDays: number[];
@@ -103,6 +105,7 @@ export type Action =
   | { type: 'TASK'; place: AfterMap }
   | { type: 'REST' }
   | { type: 'SEEN_FORMS' }
+  | { type: 'SEEN_GUIDE'; key: string }
   | { type: 'REPORT' }
   | { type: 'INTERVIEW'; soulId: string; reveal: boolean }
   | { type: 'NEXT' }
@@ -156,6 +159,7 @@ export const initialState: GameState = {
   reportDays: [],
   interviewed: [],
   seenForms: false,
+  seenGuides: [],
 };
 
 /** 염라대왕의 업적 선물 — 조건을 처음 달성하면 희귀 장식을 준다 */
@@ -296,6 +300,8 @@ function reduce(s: GameState, a: Action): GameState {
       const t = TASKS[a.place];
       return { ...s, tasksDone: [...s.tasksDone, key], coins: s.coins + t.reward, cloudLog: [...s.cloudLog, { day: s.day, label: `운영: ${t.name}`, amount: t.reward }], toast: { text: `${t.name} 완료! (구름 +${t.reward})`, id: Date.now() } };
     }
+    case 'SEEN_GUIDE':
+      return s.seenGuides.includes(a.key) ? s : { ...s, seenGuides: [...s.seenGuides, a.key] };
     case 'SEEN_FORMS':
       return { ...s, seenForms: true };
     case 'REST':

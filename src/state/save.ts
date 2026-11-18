@@ -29,6 +29,7 @@ export function loadGame(): { state: GameState; savedAt: number } | null {
     for (const k of ['restDays', 'reportDays', 'interviewed'] as const) if (!state[k]) (state as unknown as Record<string, unknown[]>)[k] = [];
     if (typeof state.timeBuff !== 'number') state.timeBuff = 0;
     if (typeof state.seenForms !== 'boolean') state.seenForms = true;
+    if (!Array.isArray(state.seenGuides)) state.seenGuides = [];
     return { state, savedAt: f.savedAt };
   } catch {
     return null;

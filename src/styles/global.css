@@ -775,3 +775,16 @@ input { font-family: inherit; user-select: text; -webkit-user-select: text; }
 .forms-table thead th:nth-child(3) { color: #3a4a8a; }
 .forms-table tbody th { width: 64px; color: var(--ink-soft); font-weight: 700; }
 .forms-ok { width: 100%; margin-top: 8px; }
+
+/* 재판 안내 (튜토리얼) */
+.dlg-layer.top { justify-content: flex-start; padding-top: calc(112px + var(--safe-t)); background: rgba(10, 6, 18, 0.28); }
+.dlg-layer.top .dlg { min-height: 0; }
+.tut-focus { position: relative; z-index: 26 !important; outline: 3px solid #ffd76a; outline-offset: 3px; border-radius: 12px; animation: tutPulse 1s ease-in-out infinite; }
+@keyframes tutPulse { 50% { outline-color: #fff3c0; box-shadow: 0 0 0 6px rgba(255, 215, 106, 0.35), 0 0 24px rgba(255, 215, 106, 0.6); } }
+.card-area:has(.tut-focus), .bottom-bar:has(.tut-focus), .tools:has(.tut-focus), .soul-window:has(.tut-focus) { position: relative; z-index: 26; }
+.trial-howto { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(47, 127, 120, 0.08); }
+.trial-howto ol { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
+.trial-howto li { padding: 2px 0; word-break: keep-all; }
+.dlg-layer.top .dlg-skip { top: auto; bottom: calc(160px + var(--safe-b)); left: 50%; transform: translateX(-50%); }
+.hanji.tut-focus { outline: none; filter: drop-shadow(0 0 3px #ffd76a) drop-shadow(0 0 12px rgba(255, 215, 106, 0.9)); animation: tutGlow 1s ease-in-out infinite; }
+@keyframes tutGlow { 50% { filter: drop-shadow(0 0 5px #fff3c0) drop-shadow(0 0 20px rgba(255, 215, 106, 1)); } }
