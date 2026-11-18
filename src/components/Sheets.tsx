@@ -136,7 +136,7 @@ export function RulesSheet({ onClose }: { onClose?: () => void } = {}) {
   const close = onClose ?? (() => dispatch({ type: 'CLOSE_SHEET' }));
   const rules = DAYS.slice(0, s.day + 1).flatMap((d, di) => d.rules.map((r) => ({ r, isNew: di === s.day, label: d.label })));
   return (
-    <Sheet onClose={close} title={<b className="rules-title">📜 저승 심판 규칙서</b>}>
+    <Sheet onClose={close} title={<b className="rules-title">저승 심판 규칙서</b>}>
       <div className="rules-body">
         <ol className="rules-list">
           {rules.map(({ r, isNew, label }) => (

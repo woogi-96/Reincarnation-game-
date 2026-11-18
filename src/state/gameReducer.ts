@@ -1,4 +1,5 @@
-import { DAYS } from '../data/days';
+import { DAYS, allSouls } from '../data/days';
+import { TASKS, type AfterMap } from '../data/afterlife';
 import type { ChatLine, Soul, Verdict } from '../data/types';
 import { buildSelfCard } from '../engine/selfCard';
 import { judge, type JudgeResult } from '../engine/verdict';
@@ -59,6 +60,9 @@ export interface GameState {
   cloudLog: { day: number; label: string; amount: number }[];
   verdicts: Record<string, { verdict: Verdict | 'timeout'; outcome: string; day: number }>;
   lastReward?: { lines: RewardLine[]; total: number };
+  retried: string[];
+  tasksDone: string[];
+  gifts: string[];
   toast?: { text: string; id: number };
 }
 
@@ -88,6 +92,8 @@ export type Action =
   | { type: 'UNPLACE'; uid: string }
   | { type: 'TOAST'; text: string }
   | { type: 'LOAD'; state: GameState }
+  | { type: 'RETRIAL'; soulId: string; verdict: Verdict }
+  | { type: 'TASK'; place: AfterMap }
   | { type: 'NEXT' }
   | { type: 'NEXT_DAY' }
   | { type: 'RESTART' }
@@ -131,7 +137,25 @@ export const initialState: GameState = {
   placements: [],
   cloudLog: [],
   verdicts: {},
+  retried: [],
+  tasksDone: [],
+  gifts: [],
 };
+
+/** 염라대왕의 업적 선물 — 조건을 처음 달성하면 희귀 장식을 준다 */
+const GIFTS: { id: string; item: string; text: string; test: (s: GameState) => boolean }[] = [
+  { id: 'g-first', item: 'scroll', text: '첫 공정한 판결! 염라대왕이 "公正" 족자를 선물했다.', test: (s) => s.correct >= 1 },
+  { id: 'g-five', item: 'orb', text: '공정한 판결 5회! 염라대왕이 빛나는 구슬을 선물했다.', test: (s) => s.correct >= 5 },
+  { id: 'g-evidence', item: 'cloudlamp', text: '증거 제시 5회! 염라대왕이 구름 등불을 선물했다.', test: (s) => s.presented.length >= 5 },
+  { id: 'g-retrial', item: 'starlight', text: '첫 재심으로 억울함을 풀었다! 별빛 장식을 선물받았다.', test: (s) => s.retried.length >= 1 },
+  { id: 'g-ten', item: 'goldchair', text: '공정한 판결 10회! 염라대왕이 황금 의자를 하사했다.', test: (s) => s.correct >= 10 },
+];
+
+export function applyGifts(s: GameState): GameState {
+  const due = GIFTS.find((g) => !s.gifts.includes(g.id) && g.test(s));
+  if (!due) return s;
+  return applyGifts({ ...s, gifts: [...s.gifts, due.id], inventory: { ...s.inventory, [due.item]: (s.inventory[due.item] ?? 0) + 1 }, toast: { text: `염라대왕의 선물 — ${due.text} (가방에 추가)`, id: Date.now() } });
+}
 
 function soulReset(s: GameState): Partial<GameState> {
   return {
@@ -154,6 +178,11 @@ export function currentSoul(s: GameState): Soul | undefined {
 }
 
 export function gameReducer(s: GameState, a: Action): GameState {
+  const next = reduce(s, a);
+  return next !== s && (a.type === 'JUDGE' || a.type === 'PRESENT' || a.type === 'RETRIAL') ? applyGifts(next) : next;
+}
+
+function reduce(s: GameState, a: Action): GameState {
   switch (a.type) {
     case 'START': {
       // 개발 중 QA 용: ?debugDay=2 로 해당 일차부터 시작 (배포 빌드에서는 무시)
@@ -223,6 +252,29 @@ export function gameReducer(s: GameState, a: Action): GameState {
       const p = s.placements.find((k) => k.uid === a.uid);
       if (!p) return s;
       return { ...s, placements: s.placements.filter((k) => k.uid !== a.uid), inventory: { ...s.inventory, [p.itemId]: (s.inventory[p.itemId] ?? 0) + 1 } };
+    }
+    case 'RETRIAL': {
+      const rec = s.verdicts[a.soulId];
+      const soul = allSouls().find((k) => k.id === a.soulId);
+      if (!rec || !soul || s.retried.includes(a.soulId)) return s;
+      const r = judge(soul, rec.day, a.verdict, true);
+      if (r.outcome !== 'correct' && r.outcome !== 'mercy') {
+        return { ...s, toast: { text: '재심 판결도 기록과 맞지 않는다. 다시 살펴보자.', id: Date.now() } };
+      }
+      return {
+        ...s,
+        retried: [...s.retried, a.soulId],
+        verdicts: { ...s.verdicts, [a.soulId]: { verdict: a.verdict, outcome: 'retried', day: rec.day } },
+        coins: s.coins + 60,
+        cloudLog: [...s.cloudLog, { day: s.day, label: `재심: ${soul.name}의 억울함을 풀어 줌`, amount: 60 }],
+        toast: { text: `재심 완료! ${soul.name}이(가) ${a.verdict}(으)로 옮겨 갑니다. (구름 +60)`, id: Date.now() },
+      };
+    }
+    case 'TASK': {
+      const key = `${s.day}:${a.place}`;
+      if (s.tasksDone.includes(key)) return s;
+      const t = TASKS[a.place];
+      return { ...s, tasksDone: [...s.tasksDone, key], coins: s.coins + t.reward, cloudLog: [...s.cloudLog, { day: s.day, label: `운영: ${t.name}`, amount: t.reward }], toast: { text: `${t.name} 완료! (구름 +${t.reward})`, id: Date.now() } };
     }
     case 'TOAST':
       return { ...s, toast: { text: a.text, id: Date.now() } };

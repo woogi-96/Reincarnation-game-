@@ -3,7 +3,7 @@ import { gameReducer, initialState, type Action, type GameState, currentSoul } f
 import { useTimer } from './hooks/useTimer';
 import { probeAi } from './api/interrogate';
 import { world } from './three/world';
-import { MERCHANT_LOOK, SELF_BASE } from './data/days';
+import { MERCHANT_LOOK, SELF_BASE, allSouls } from './data/days';
 import { LIVING } from './data/world';
 import { loadGame, saveGame } from './state/save';
 import { computeEnding } from './engine/ending';
@@ -15,7 +15,7 @@ import { PlayScreen } from './components/PlayScreen';
 import { DayEndScreen } from './components/DayEndScreen';
 import { EndingScreen } from './components/EndingScreen';
 import { Fade } from './components/common';
-import { isMuted, setMuted, sfx } from './audio/sfx';
+import { isMuted, music, setMuted, sfx } from './audio/sfx';
 
 interface Ctx { s: GameState; dispatch: Dispatch<Action>; portraits: Record<string, string> }
 export { loadGame };
@@ -121,8 +121,13 @@ export default function App() {
       const url = world.portrait(soul.id, soul.look, i + s.day * 7);
       if (url) next[soul.id] = url;
     });
+    // 사후세계에서 다시 만나는 망자들
+    allSouls().filter((k) => s.verdicts[k.id] && !portraits[k.id]).forEach((k, i) => {
+      const url = world.portrait(k.id, k.look, 70 + i);
+      if (url) next[k.id] = url;
+    });
     setPortraits((p) => ({ ...p, ...next }));
-  }, [ready, s.screen, s.day, s.daySouls]);
+  }, [ready, s.screen, s.day, s.daySouls, Object.keys(s.verdicts).length]);
   useEffect(() => {
     if (!ready) return;
     const y = world.portrait('__yeomra', 'yeomra');
@@ -143,6 +148,15 @@ export default function App() {
     return () => clearTimeout(id);
   }, [s.screen, s.map, s.day, s.idx, s.coins, s.evidence.length, s.inventory, s.placements, s.orbsTaken.length]);
 
+  // 배경음악: 화면·맵에 따라 (첫 터치 이후 재생 — 브라우저 자동재생 정책)
+  useEffect(() => {
+    const track = s.screen === 'title' ? 'title' : s.screen === 'explore' ? s.map : s.screen === 'play' ? 'court' : s.screen === 'ending' ? (computeEnding(s.correct, s.judged, s.mercy, s.bribes) === 'hell' ? 'hell' : 'heaven') : 'jeoseung';
+    const start = () => music.play(track as Parameters<typeof music.play>[0]);
+    start();
+    window.addEventListener('pointerdown', start, { once: true });
+    return () => window.removeEventListener('pointerdown', start);
+  }, [s.screen, s.map]);
+
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => {
     if (!s.toast) return;
@@ -162,7 +176,7 @@ export default function App() {
           aria-label={muted ? '소리 켜기' : '소리 끄기'}
           onClick={() => { setMuted(!muted); setMute(!muted); }}
         >
-          {muted ? '🔇' : '🔊'}
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />{muted ? <path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /> : <path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" />}</svg>
         </button>
         {s.screen === 'title' && <Fade k="title"><TitleScreen /></Fade>}
         {toast && <div className="toast global" role="status">{toast}</div>}

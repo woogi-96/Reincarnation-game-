@@ -11,6 +11,10 @@ import { RulesSheet } from './Sheets';
 import { NotebookSheet } from './Notebook';
 import { ShopSheet } from './Shop';
 import { DecorateMode } from './Decorate';
+import { RetrialSheet } from './Retrial';
+import { AFTER_MERCY, AFTER_OK, GUIDE_LINES, TASKS, afterWrongLines, placeOf, type AfterMap } from '../data/afterlife';
+import { allSouls } from '../data/days';
+import { correctVerdict } from '../engine/verdict';
 
 /** 가상 조이스틱 (터치·마우스) */
 function Joystick() {
@@ -42,7 +46,7 @@ function Joystick() {
   );
 }
 
-const ACT_ICON: Record<string, string> = { booth: '判', orb: '✦', portal: '門', evidence: '證', merchant: '商', decorate: '飾', roster: '簿' };
+const ACT_ICON: Record<string, string> = { booth: '判', orb: '✦', portal: '門', evidence: '證', merchant: '商', decorate: '飾', roster: '簿', task: '務', afterSoul: '話', guide: '問' };
 
 export function ExploreScreen() {
   const { s, dispatch } = useGame();
@@ -50,6 +54,7 @@ export function ExploreScreen() {
   const [dlg, setDlg] = useState<{ lines: Line[]; title?: string; after?: () => void } | null>(null);
   const [panel, setPanel] = useState<'none' | 'rules' | 'notebook' | 'shop' | 'decorate'>('none');
   const [fade, setFade] = useState(false);
+  const [retrial, setRetrial] = useState<string | null>(null);
   const day = DAYS[s.day];
   const remaining = s.daySouls.slice(s.idx);
   const orbs = ORBS[s.day].filter((o) => !s.orbsTaken.includes(o.id));
@@ -71,6 +76,19 @@ export function ExploreScreen() {
   useEffect(() => { world.setCoins(COINS[s.day].map(([x, z], i) => ({ id: `c${s.day}-${i}`, x, z })).filter((c) => !s.coinsTaken.includes(c.id))); }, [s.day]);
   useEffect(() => { world.setEvidence(evLeft.map((e) => ({ id: e.id, x: e.x, z: e.z }))); }, [s.evidence.length, s.day]);
   useEffect(() => { world.syncDecor(s.placements); }, [s.placements]);
+  // 판결받은 망자들 → 사후세계 주민
+  useEffect(() => {
+    const souls = allSouls();
+    world.setAfterlife(Object.entries(s.verdicts).flatMap(([id, v], i) => {
+      const soul = souls.find((k) => k.id === id);
+      if (!soul) return [];
+      const fair = v.outcome === 'correct' || v.outcome === 'mercy' || v.outcome === 'retried';
+      return [{ id, look: soul.look, place: placeOf(v.verdict), seed: 70 + i, upset: !fair }];
+    }));
+  }, [s.verdicts]);
+  useEffect(() => {
+    world.setTasks((Object.keys(TASKS) as AfterMap[]).filter((m) => !s.tasksDone.includes(`${s.day}:${m}`)).map((m) => ({ id: 'task-' + m, place: m, x: TASKS[m].x, z: TASKS[m].z })));
+  }, [s.tasksDone.length, s.day]);
 
   const goMap = (id: string) => {
     const pt = world.portalTarget(id);
@@ -116,6 +134,31 @@ export function ExploreScreen() {
         if (!ev) return;
         sfx.reveal();
         setDlg({ title: `證 ${ev.name}`, lines: ev.find, after: () => dispatch({ type: 'COLLECT', id: ev.id }) });
+        return;
+      }
+      case 'afterSoul': {
+        const soul = allSouls().find((k) => k.id === near.id);
+        const rec = s.verdicts[near.id];
+        if (!soul || !rec) return;
+        const fair = rec.outcome === 'correct' || rec.outcome === 'mercy' || rec.outcome === 'retried';
+        const answer = correctVerdict(soul, rec.day).verdict;
+        if (fair) {
+          const text = rec.outcome === 'mercy' ? AFTER_MERCY[near.id] ?? AFTER_OK[near.id] : rec.outcome === 'retried' ? `재심 덕분에 제자리를 찾았어요. ${AFTER_OK[near.id] ?? ''}` : AFTER_OK[near.id];
+          setDlg({ lines: [{ who: near.id, text: text ?? soul.words }] });
+        } else {
+          setDlg({ lines: afterWrongLines(soul, rec.verdict, answer), after: () => setRetrial(near.id) });
+        }
+        world.afterTalk(near.id, 2200);
+        return;
+      }
+      case 'task': {
+        const m = near.id.replace('task-', '') as AfterMap;
+        setDlg({ title: `務 ${TASKS[m].name}`, lines: TASKS[m].lines, after: () => dispatch({ type: 'TASK', place: m }) });
+        return;
+      }
+      case 'guide': {
+        const m = near.id.replace('guide-', '') as AfterMap;
+        setDlg({ lines: GUIDE_LINES[m] });
         return;
       }
       case 'living': {
@@ -178,6 +221,11 @@ export function ExploreScreen() {
   if (remaining.length === 0) objective = '오늘 손님을 모두 심판했다. 상점·꾸미기 후 염라대왕께 보고하자.';
   else if (s.map === 'iseung') objective = evLeft.length > 0 ? `이승 조사: 망자들의 흔적을 찾자 (남은 단서 ${evLeft.length}개)` : '조사 완료! 골목 끝 보라색 문으로 저승에 돌아가자.';
   else if (s.map === 'jeoseung') objective = day.self && orbs.length > 0 ? `흩어진 내 기억을 찾자 (남은 구슬 ${orbs.length}개)` : evLeft.length > 0 ? `관문으로 이승에 내려가 조사하거나, 공정당(재판장)에서 심판하자 · 손님 ${remaining.length}명` : `공정당(재판장) 판결석에서 심판하자 · 남은 손님 ${remaining.length}명`;
+  else if (s.map === 'heaven' || s.map === 'reborn' || s.map === 'hell') {
+    const here = Object.values(s.verdicts).filter((v) => placeOf(v.verdict) === s.map).length;
+    const upset = Object.entries(s.verdicts).filter(([, v]) => placeOf(v.verdict) === s.map && !['correct', 'mercy', 'retried'].includes(v.outcome)).length;
+    objective = `${here === 0 ? '아직 이곳에 보낸 영혼이 없다.' : `내가 보낸 영혼 ${here}명`}${upset ? ` · 억울한 영혼 ${upset}명(재심 가능)` : ''}${s.tasksDone.includes(`${s.day}:${s.map}`) ? '' : ' · 오늘의 운영 과제가 있다'}`;
+  }
   else if (s.map === 'court') objective = `판결석에 앉아 심판을 시작하자 · 남은 손님 ${remaining.length}명`;
   else objective = '구름으로 재판장을 꾸밀 물건을 사 보자.';
 
@@ -228,6 +276,7 @@ export function ExploreScreen() {
       {panel === 'notebook' && <NotebookSheet onClose={() => setPanel('none')} />}
       {panel === 'shop' && <ShopSheet onClose={() => setPanel('none')} />}
       {fade && <div className="map-fade" />}
+      {retrial && <RetrialSheet soulId={retrial} onClose={() => setRetrial(null)} />}
     </div>
   );
 }

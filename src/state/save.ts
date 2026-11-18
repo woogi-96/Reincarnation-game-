@@ -23,6 +23,9 @@ export function loadGame(): { state: GameState; savedAt: number } | null {
     // 이전 버전에 없던 필드는 기본값으로 채운다
     const state = { ...initialState, ...f.state } as GameState;
     if (!state.inventory) state.inventory = {};
+    if (!state.retried) state.retried = [];
+    if (!state.tasksDone) state.tasksDone = [];
+    if (!state.gifts) state.gifts = [];
     return { state, savedAt: f.savedAt };
   } catch {
     return null;

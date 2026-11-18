@@ -106,7 +106,7 @@ export function buildIseung(): { group: THREE.Group; lights: THREE.PointLight[];
   const south: [number, number, number, string, { text: string; bg: string; fg: string } | undefined, 'flat' | 'hanok'][] = [
     [-6.4, 4.0, 3.0, '#f0d8b0', { text: '햇살 보육원', bg: '#e0904a', fg: '#fffaf0' }, 'flat'],
     [-1.6, 3.2, 5.4, '#9aa0b8', { text: '(주)태식산업', bg: '#2a2f3a', fg: '#e8c45a' }, 'flat'],
-    [2.6, 3.0, 3.4, '#c0b0a0', undefined, 'flat'],
+    [2.6, 3.0, 3.4, '#e8c8a0', { text: '할매국밥', bg: '#8e2f26', fg: '#fff6e0' }, 'hanok'],
     [6.6, 3.6, 6.2, '#8a9ab0', { text: '한빛상사', bg: '#3a5a8a', fg: '#ffffff' }, 'flat'],
   ];
   south.forEach(([x, w, h, c, sign, roof], i) => {
@@ -135,6 +135,22 @@ export function buildIseung(): { group: THREE.Group; lights: THREE.PointLight[];
   tree.scale.setScalar(0.7);
   tree.position.set(-0.6, 0, 3.6);
   g.add(tree);
+  // 강변 (동쪽 끝) — 물결 + 난간
+  const water = mesh(new THREE.PlaneGeometry(10, 24), toon('#4a6aa8', { emissive: '#1a2a5a', emissiveIntensity: 0.5 }), { rot: [-Math.PI / 2, 0, 0], pos: [16.6, -0.05, 0], noOutline: true });
+  water.name = 'river';
+  g.add(water);
+  for (let k = -3; k <= 3; k++) g.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.0, 8), toon('#c9c2b8'), { pos: [11.7, 0.5, k * 1.2] }));
+  g.add(mesh(new THREE.BoxGeometry(0.08, 0.08, 8), toon('#c9c2b8'), { pos: [11.7, 1.0, 0] }));
+  const fl = mesh(new THREE.SphereGeometry(0.18, 10, 8), toon('#f2f0e0'), { pos: [11.5, 1.1, -1.8] });
+  g.add(fl);
+  const rl = streetLamp();
+  rl.position.set(11.0, 0, 3.0);
+  rl.rotation.y = Math.PI;
+  g.add(rl);
+  const rpl = new THREE.PointLight('#ffd8a0', 7, 9, 1.4);
+  rpl.position.set(10.4, 2.8, 0.4);
+  g.add(rpl);
+  lights.push(rpl);
   // 저승 문 (서쪽 끝)
   const portal = new THREE.Group();
   const ring = mesh(new THREE.TorusGeometry(1.25, 0.12, 12, 40), toon('#b9a6ff', { emissive: '#7a5aff', emissiveIntensity: 1.2 }));
@@ -418,4 +434,200 @@ export function animateItem(g: THREE.Object3D, t: number, seed: number) {
     if (c.name === 'stars') c.rotation.y = t * 0.1;
     if (c.name === 'glow') c.position.y = 0.72 + Math.sin(t * 2 + seed) * 0.04;
   });
+}
+
+// ───────────────────────── 사후세계 ─────────────────────────
+function cloudFloor(base: string, accent: string, seed: number, size = 26): THREE.Mesh {
+  const [c, ctx] = canvas(512, 512);
+  ctx.fillStyle = base; ctx.fillRect(0, 0, 512, 512);
+  const r = rng(seed);
+  for (let i = 0; i < 70; i++) {
+    const x = r() * 512, y = r() * 512, rad = 30 + r() * 70;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, accent); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalAlpha = 0.35; ctx.fillStyle = g; ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  ctx.globalAlpha = 1;
+  const t = tex(c, { repeat: [3, 3] });
+  return mesh(new THREE.CircleGeometry(size, 48), toon('#ffffff', { map: t }), { rot: [-Math.PI / 2, 0, 0], noOutline: true });
+}
+
+function cloudPuff(scale = 1, color = '#f8f4ff', emissive = '#c8b8f0'): THREE.Group {
+  const g = new THREE.Group();
+  const m = toon(color, { emissive, emissiveIntensity: 0.45 });
+  [[0, 0, 0, 1], [0.7, -0.1, 0.1, 0.75], [-0.7, -0.1, 0, 0.8], [0.3, 0.35, -0.1, 0.7], [-0.35, 0.3, 0.1, 0.65]].forEach(([x, y, z, s]) => g.add(mesh(new THREE.SphereGeometry(0.6 * s, 16, 12), m, { pos: [x, y, z], noOutline: true })));
+  g.scale.setScalar(scale);
+  return g;
+}
+
+function archBridge(len: number, color: string, h = 0.7): THREE.Group {
+  const g = new THREE.Group();
+  const pts: THREE.Vector3[] = [];
+  for (let k = 0; k <= 16; k++) pts.push(V(-len / 2 + (k / 16) * len, Math.sin((k / 16) * Math.PI) * h + 0.05, 0));
+  for (const z of [-0.7, 0.7]) g.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => p.clone().add(V(0, 0.45, 0)))), 30, 0.05, 6), toon('#c23b2e'), { pos: [0, 0, z] }));
+  for (let k = 1; k < 16; k++) { const p = pts[k]; g.add(mesh(new THREE.BoxGeometry(len / 16 + 0.02, 0.08, 1.4), toon(color), { pos: [p.x, p.y, 0] })); }
+  for (let k = 2; k < 16; k += 3) for (const z of [-0.7, 0.7]) { const p = pts[k]; g.add(mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.45, 6), toon('#c23b2e'), { pos: [p.x, p.y + 0.22, z] })); }
+  outlineAll(g, 0.008);
+  return g;
+}
+
+function stairPortal(color: string, emissive: string): THREE.Group {
+  const g = new THREE.Group();
+  for (const s of [-1, 1]) g.add(mesh(new THREE.CylinderGeometry(0.13, 0.15, 3.2, 12), toon(color), { pos: [s * 1.1, 1.6, 0] }));
+  g.add(mesh(new THREE.BoxGeometry(2.8, 0.2, 0.3), toon(color), { pos: [0, 3.2, 0] }));
+  g.add(mesh(new THREE.BoxGeometry(2.4, 0.16, 0.26), toon(shade(color, -0.1)), { pos: [0, 2.9, 0] }));
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 2.8), new THREE.MeshBasicMaterial({ color: emissive, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }));
+  glow.position.y = 1.4;
+  g.add(glow);
+  outlineAll(g, 0.01);
+  return g;
+}
+
+/** 천국 · 연화원 */
+export function buildHeaven(): THREE.Group {
+  const g = new THREE.Group();
+  g.add(cloudFloor('#f3ead8', '#ffffff', 5));
+  // 연못
+  g.add(mesh(new THREE.CircleGeometry(3.2, 40), toon('#7ab8d8', { emissive: '#3a6a9a', emissiveIntensity: 0.4 }), { rot: [-Math.PI / 2, 0, 0], pos: [2.6, 0.02, -3.6], noOutline: true }));
+  g.add(mesh(new THREE.TorusGeometry(3.2, 0.14, 8, 48), toon('#d8d0c4'), { rot: [-Math.PI / 2, 0, 0], pos: [2.6, 0.06, -3.6] }));
+  const r = rng(12);
+  for (let i = 0; i < 9; i++) {
+    const a = r() * Math.PI * 2, d = 0.8 + r() * 2.1;
+    const lot = buildItem('lotuspot');
+    lot.children.forEach((c, k) => { if (k < 2) c.visible = false; });
+    lot.position.set(2.6 + Math.cos(a) * d, -0.22, -3.6 + Math.sin(a) * d);
+    lot.scale.setScalar(0.9 + r() * 0.4);
+    g.add(lot);
+  }
+  const br = archBridge(4.2, '#efe5cf', 0.6);
+  br.position.set(2.6, 0, -3.6);
+  g.add(br);
+  // 금빛 정자
+  const pav = new THREE.Group();
+  pav.add(mesh(new THREE.CylinderGeometry(1.9, 2.1, 0.4, 8), toon('#e9dfcc'), { pos: [0, 0.2, 0] }));
+  for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; pav.add(mesh(new THREE.CylinderGeometry(0.1, 0.12, 2.4, 10), toon('#c23b2e'), { pos: [Math.cos(a) * 1.5, 1.6, Math.sin(a) * 1.5] })); }
+  const roof = buildRoof(2.2, 2.2, 1.2, 0.5, 30, 30);
+  roof.position.y = 2.8;
+  roof.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && m.material && (m.material as THREE.MeshToonMaterial).map) (m.material as THREE.MeshToonMaterial).color = new THREE.Color('#f2d27a'); });
+  pav.add(roof);
+  pav.position.set(-3.6, 0, -4.4);
+  outlineAll(pav, 0.012);
+  g.add(pav);
+  // 매화·구름
+  [[-6.4, -1.2], [6.6, 1.4], [-1.2, -7.2]].forEach(([x, z], i) => { const t = buildBlossomTree(20 + i); t.scale.setScalar(0.7); t.position.set(x, 0, z); g.add(t); });
+  [[-5, 3.5, -8, 1.4], [5, 4.2, -9, 1.8], [0, 5, -11, 2.2], [-8, 2.6, -4, 1.2], [8, 3, -5, 1.3]].forEach(([x, y, z, s]) => { const p = cloudPuff(s); p.position.set(x, y, z); p.name = 'drift'; g.add(p); });
+  // 금빛 빛줄기
+  for (let i = 0; i < 4; i++) {
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 1.1, 14, 16, 1, true), new THREE.MeshBasicMaterial({ color: '#ffe7a8', transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    beam.position.set(-6 + i * 4, 7, -8 + (i % 2) * 2);
+    beam.rotation.z = 0.15 - i * 0.08;
+    g.add(beam);
+  }
+  const l = new THREE.PointLight('#fff0c8', 6, 18, 1.2);
+  l.position.set(0, 5, -2);
+  g.add(l);
+  const exit = stairPortal('#efe5cf', '#bfe0ff');
+  exit.position.set(-7.6, 0, 2.2);
+  exit.rotation.y = Math.PI / 2;
+  g.add(exit);
+  return g;
+}
+
+/** 환생 대기소 */
+export function buildReborn(): THREE.Group {
+  const g = new THREE.Group();
+  g.add(cloudFloor('#3a4a5a', '#6aa8a0', 9));
+  // 윤회의 수레바퀴
+  const wheel = new THREE.Group();
+  wheel.add(mesh(new THREE.TorusGeometry(2.2, 0.18, 12, 60), toon('#5fd0c0', { emissive: '#2f8f84', emissiveIntensity: 0.9 })));
+  wheel.add(mesh(new THREE.TorusGeometry(1.2, 0.1, 10, 40), toon('#d9b44a', { emissive: '#6a4a08', emissiveIntensity: 0.7 })));
+  for (let k = 0; k < 8; k++) { const sp = mesh(new THREE.BoxGeometry(0.08, 4.4, 0.08), toon('#d9b44a', { emissive: '#6a4a08', emissiveIntensity: 0.5 })); sp.rotation.z = (k / 8) * Math.PI; wheel.add(sp); }
+  wheel.add(mesh(new THREE.SphereGeometry(0.4, 20, 14), toon('#e8fff8', { emissive: '#8af0dc', emissiveIntensity: 1.2 })));
+  wheel.position.set(0, 3.3, -6.2);
+  wheel.name = 'wheel';
+  g.add(wheel);
+  g.add(mesh(new THREE.CylinderGeometry(0.2, 0.3, 1.2, 10), toon('#3a3a48'), { pos: [0, 0.6, -6.2] }));
+  // 대기 의자 줄
+  for (let row = 0; row < 3; row++) for (const s of [-1, 1]) {
+    const bench = new THREE.Group();
+    bench.add(mesh(new THREE.BoxGeometry(2.4, 0.1, 0.5), toon('#ffffff', { map: woodTexture('#6e4128', 4) }), { pos: [0, 0.45, 0] }));
+    bench.add(mesh(new THREE.BoxGeometry(2.4, 0.5, 0.08), toon('#5a3420'), { pos: [0, 0.75, -0.22] }));
+    for (const x of [-1, 1]) bench.add(mesh(new THREE.BoxGeometry(0.08, 0.45, 0.45), toon('#3a2012'), { pos: [x, 0.22, 0] }));
+    bench.position.set(s * 3.3, 0, -1.2 + row * 1.9);
+    outlineAll(bench, 0.008);
+    g.add(bench);
+  }
+  // 번호표 전광판
+  const [c, ctx] = canvas(512, 160);
+  ctx.fillStyle = '#12202a'; ctx.fillRect(0, 0, 512, 160);
+  ctx.fillStyle = '#8af0dc'; ctx.font = '800 64px "Noto Sans KR", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('다음 생 · 4,902번', 256, 84);
+  g.add(mesh(new THREE.BoxGeometry(3.2, 1.0, 0.12), toon('#ffffff', { map: tex(c), emissive: '#2f8f84', emissiveIntensity: 0.4 }), { pos: [-4.8, 2.6, -5.4] }));
+  // 등불 줄
+  for (let i = 0; i < 7; i++) { const l = buildLantern(0.6, i % 2 ? '#5fae9a' : '#e0904a'); l.position.set(-4.5 + i * 1.5, 3.6 - Math.sin((i / 6) * Math.PI) * 0.5, -3); g.add(l); }
+  const pl = new THREE.PointLight('#8af0dc', 6, 14, 1.3);
+  pl.position.set(0, 3.2, -4.5);
+  g.add(pl);
+  const pl2 = new THREE.PointLight('#ffd0a0', 3, 10, 1.4);
+  pl2.position.set(0, 2.5, 2);
+  g.add(pl2);
+  // 관문: 위(천국) / 아래(지옥) / 뒤(저승 마당)
+  const up = stairPortal('#efe5cf', '#ffe7a8'); up.position.set(5.8, 0, -4.2); up.rotation.y = -Math.PI / 2; g.add(up);
+  const down = stairPortal('#8e2f26', '#ff8a5a'); down.position.set(-5.8, 0, -4.2); down.rotation.y = Math.PI / 2; g.add(down);
+  const back = stairPortal('#5a4378', '#b9a6ff'); back.position.set(-6.2, 0, 2.4); back.rotation.y = Math.PI / 2; g.add(back);
+  return g;
+}
+
+/** 지옥 · 교화원 (무섭지 않게, 신비롭게) */
+export function buildHell(): THREE.Group {
+  const g = new THREE.Group();
+  g.add(cloudFloor('#3a1e28', '#8a3a2a', 17));
+  // 불빛 강 (붉은 금빛 물결)
+  const river = mesh(new THREE.PlaneGeometry(26, 2.2, 1, 1), toon('#ff9a4a', { emissive: '#d8582a', emissiveIntensity: 0.9 }), { rot: [-Math.PI / 2, 0, 0], pos: [0, 0.03, -2.6], noOutline: true });
+  river.name = 'river';
+  g.add(river);
+  const br = archBridge(3.2, '#5a4a52', 0.5);
+  br.rotation.y = Math.PI / 2;
+  br.position.set(0, 0, -2.6);
+  g.add(br);
+  // 교화 서당
+  const hall = new THREE.Group();
+  hall.add(mesh(new THREE.BoxGeometry(5, 0.4, 2.6), toon('#4a3a40'), { pos: [0, 0.2, 0] }));
+  for (const x of [-2.2, -0.7, 0.7, 2.2]) hall.add(mesh(new THREE.CylinderGeometry(0.11, 0.13, 2.2, 10), toon('#2a1a1a'), { pos: [x, 1.5, 1.1] }));
+  hall.add(mesh(new THREE.BoxGeometry(5, 2.2, 0.15), toon('#e9d8c0'), { pos: [0, 1.5, -1.1] }));
+  for (let k = 0; k < 4; k++) hall.add(mesh(new THREE.PlaneGeometry(1.0, 1.4), toon('#ffffff', { map: latticeTexture(), emissive: '#ff8a4a', emissiveIntensity: 0.5 }), { pos: [-1.8 + k * 1.2, 1.4, -1.0], noOutline: true }));
+  const roof = buildRoof(3.1, 1.9, 1.0, 0.45, 30, 14);
+  roof.position.y = 2.6;
+  hall.add(roof);
+  hall.add(mesh(new THREE.BoxGeometry(1.6, 0.45, 0.08), toon('#ffffff', { map: plaqueTexture('敎化堂', '#2a1a1a', '#ff9a4a') }), { pos: [0, 2.35, 1.2] }));
+  for (let k = 0; k < 3; k++) hall.add(mesh(new THREE.BoxGeometry(0.9, 0.35, 0.45), toon('#5a3420'), { pos: [-1.4 + k * 1.4, 0.58, 0.1] }));
+  hall.position.set(-1.0, 0, -6.4);
+  outlineAll(hall, 0.012);
+  g.add(hall);
+  // 기둥과 불꽃 등
+  [[-7, -5], [7, -5], [-7, 1], [7, 1]].forEach(([x, z]) => {
+    const p = new THREE.Group();
+    p.add(mesh(new THREE.CylinderGeometry(0.35, 0.45, 3.2, 8), toon('#4a3a40'), { pos: [0, 1.6, 0] }));
+    p.add(mesh(new THREE.SphereGeometry(0.35, 14, 10), toon('#ffcf7a', { emissive: '#ff7a2a', emissiveIntensity: 1.5 }), { pos: [0, 3.5, 0] }));
+    p.position.set(x, 0, z);
+    outlineAll(p, 0.01);
+    g.add(p);
+  });
+  // 떠다니는 불씨 연등 (교화의 상징)
+  for (let i = 0; i < 6; i++) { const l = buildLantern(0.55, '#ff7a3a'); l.position.set(-5 + i * 2, 3.4 + (i % 2) * 0.5, -4 - (i % 3)); l.name = 'drift'; g.add(l); }
+  const pl = new THREE.PointLight('#ff8a4a', 7, 14, 1.3);
+  pl.position.set(0, 2.5, -2.6);
+  g.add(pl);
+  const exit = stairPortal('#5fae9a', '#8af0dc');
+  exit.position.set(7.4, 0, 3.0);
+  exit.rotation.y = -Math.PI / 2;
+  g.add(exit);
+  return g;
+}
+
+/** 저승 마당의 來世門 (사후세계 입구) */
+export function buildAfterGate(): THREE.Group {
+  const g = stairPortal('#2f7a6a', '#8af0dc');
+  g.add(mesh(new THREE.BoxGeometry(1.4, 0.42, 0.08), toon('#ffffff', { map: plaqueTexture('來世門', '#1f4f5f', '#f1cf6a') }), { pos: [0, 2.55, 0.18] }));
+  return g;
 }

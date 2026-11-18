@@ -622,3 +622,20 @@ input { font-family: inherit; user-select: text; -webkit-user-select: text; }
 .tray-item span { font-size: 11px; font-weight: 700; color: var(--ink); line-height: 1.2; text-align: center; word-break: keep-all; }
 .tray-item em { position: absolute; top: 2px; right: 4px; font-style: normal; font-size: 11px; font-weight: 800; color: #fff; background: #3a2a4e; border-radius: 999px; padding: 0 5px; }
 @media (min-width: 900px) { .shop-grid { grid-template-columns: 1fr 1fr; } }
+
+/* 사후세계 · 재심 · 세계 운영 */
+.retrial-head { display: flex; gap: 12px; align-items: center; margin-bottom: 4px; }
+.retrial-head b { font-family: var(--font-title); font-size: 17px; }
+.hint-red { color: var(--hell); font-weight: 700; margin: 2px 0 0; }
+.rules-list.compact li { padding: 3px 0; font-size: 13px; }
+.retrial-v { margin-top: 12px; }
+.world-stats { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
+.ws-top { display: flex; justify-content: space-between; font-size: 13.5px; }
+.ws-top span { font-weight: 800; font-variant-numeric: tabular-nums; }
+.ws-bar { height: 10px; border-radius: 999px; background: rgba(0, 0, 0, 0.1); overflow: hidden; }
+.ws-bar i { display: block; height: 100%; border-radius: 999px; transition: width 0.6s ease; }
+.ws-heaven .ws-bar i { background: linear-gradient(90deg, #f1cf6e, #d9b44a); }
+.ws-reborn .ws-bar i { background: linear-gradient(90deg, #5fd0c0, #2f7f78); }
+.ws-hell .ws-bar i { background: linear-gradient(90deg, #ff9a4a, #c3342b); }
+.act.k-task { background: radial-gradient(circle at 40% 30%, #ffd76a, #b07a1a); border-color: #fff3d8; }
+.act.k-afterSoul, .act.k-guide { background: radial-gradient(circle at 40% 30%, #8a7ac0, #4a3a7a); }

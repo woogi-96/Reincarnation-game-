@@ -1,0 +1,15 @@
+{
+  "name": "저승 접수창구",
+  "short_name": "저승 접수창구",
+  "description": "이승을 조사하고 저승에서 망자를 심판하는 3D 한국 판타지 어드벤처",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#15121c",
+  "theme_color": "#15121c",
+  "lang": "ko",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

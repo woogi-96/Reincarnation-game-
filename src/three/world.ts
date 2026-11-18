@@ -7,7 +7,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { CharacterLook, Verdict } from '../data/types';
 import { MERCHANT_LOOK, YEOMRA_LOOK } from '../data/days';
 import { buildBlossomTree, buildBooth, buildGate, buildHall, buildLantern, buildStoneLantern, buildThrone } from './architecture';
-import { animateItem, buildCourt, buildDoorway, buildIseung, buildItem, buildShop } from './maps';
+import { animateItem, buildAfterGate, buildCourt, buildDoorway, buildHeaven, buildHell, buildIseung, buildItem, buildReborn, buildShop } from './maps';
 import { LIVING, SETS, SHOP } from '../data/world';
 import { buildDokkaebi, buildGhost, buildHuman, buildYeomra, type Character } from './character';
 import type { Expression } from './face';
@@ -16,7 +16,7 @@ import { PaintShader } from './post';
 import { canvas, hanjiTexture, irworobongdoTexture, mountainTexture, paperGrainTexture, rng, skyTexture, softSprite, stoneTexture, tex } from './textures';
 
 export type ShotName = 'title' | 'memo' | 'play' | 'dayEnd' | 'ending' | 'explore' | 'decorate';
-export type MapKey = 'iseung' | 'jeoseung' | 'court' | 'shop';
+export type MapKey = 'iseung' | 'jeoseung' | 'court' | 'shop' | 'heaven' | 'reborn' | 'hell';
 export type Mood = 'night' | 'dawn' | 'hell' | 'gray';
 
 interface Shot { pos: THREE.Vector3; target: THREE.Vector3; fov: number; centerY: number }
@@ -25,7 +25,7 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 const THRONE_POS = V(-7.5, 0, -2.5);
 export const COURT = V(60, 0, 0);
-const ORIGIN: Record<MapKey, THREE.Vector3> = { jeoseung: V(0, 0, 0), court: COURT, shop: V(120, 0, 0), iseung: V(200, 0, 0) };
+const ORIGIN: Record<MapKey, THREE.Vector3> = { jeoseung: V(0, 0, 0), court: COURT, shop: V(120, 0, 0), iseung: V(200, 0, 0), heaven: V(280, 0, 0), reborn: V(340, 0, 0), hell: V(400, 0, 0) };
 /** SD 망자가 창구 카운터 위로 보이도록 서는 발판 높이 */
 const BOOTH_STEP = 0.3;
 
@@ -61,7 +61,7 @@ function shotFor(name: ShotName, aspect: number): Shot {
 
 interface Effect { update(t: number, dt: number): boolean; kill?: () => void }
 
-export type InteractKind = 'soul' | 'orb' | 'booth' | 'yeomra' | 'staff' | 'ghost' | 'portal' | 'roster' | 'decorate' | 'merchant' | 'living' | 'evidence';
+export type InteractKind = 'soul' | 'orb' | 'booth' | 'yeomra' | 'staff' | 'ghost' | 'portal' | 'roster' | 'decorate' | 'merchant' | 'living' | 'evidence' | 'afterSoul' | 'task' | 'guide';
 export interface Interactable { id: string; kind: InteractKind; label: string; x: number; z: number; r: number }
 export interface OrbSpec { id: string; x: number; z: number; color: string }
 export interface CoinSpec { id: string; x: number; z: number }
@@ -76,6 +76,9 @@ const MAP_DEF: Record<MapKey, MapDefT> = {
   },
   court: { bounds: { x0: -6.0, x1: 6.0, z0: -5.3, z1: 4.6 }, rects: [[-1.4, 0.12, 1.4, 0.82]], circles: [] },
   shop: { bounds: { x0: -5.0, x1: 5.0, z0: -4.1, z1: 3.8 }, rects: [[-1.8, -2.7, 1.8, -1.7], [-4.6, -5.0, -1.8, -4.1], [1.8, -5.0, 4.6, -4.1]], circles: [] },
+  heaven: { bounds: { x0: -8, x1: 8, z0: -8, z1: 4.4 }, rects: [], circles: [[-3.6, -4.4, 2.2], [2.6, -3.6, 3.1], [-6.4, -1.2, 0.5], [6.6, 1.4, 0.5], [-1.2, -7.2, 0.5]] },
+  reborn: { bounds: { x0: -6.4, x1: 6.4, z0: -6.6, z1: 4.6 }, rects: [-1, 1].flatMap((s) => [0, 1, 2].map((r) => [s * 3.3 - 1.25, -1.5 + r * 1.9, s * 3.3 + 1.25, -0.9 + r * 1.9] as [number, number, number, number])), circles: [[0, -6.2, 0.5]] },
+  hell: { bounds: { x0: -7.6, x1: 7.6, z0: -7.9, z1: 4.4 }, rects: [[-13, -3.75, -0.85, -1.45], [0.85, -3.75, 13, -1.45], [-3.6, -7.8, 1.6, -5.0]], circles: [[-7, -5, 0.5], [7, -5, 0.5], [-7, 1, 0.5], [7, 1, 0.5]] },
   iseung: { bounds: { x0: -11.4, x1: 11.4, z0: -3.4, z1: 3.8 }, rects: [[-4.35, -3.7, -3.45, -2.9], [5.7, 2.9, 7.5, 3.5]], circles: [[-9, -2.2, 0.2], [-3, 2.2, 0.2], [3, -2.2, 0.2], [9, 2.2, 0.2], [-0.6, 3.6, 0.5]] },
 };
 /** 맵 이동 관문 (맵 원점 기준) */
@@ -86,8 +89,21 @@ const PORTALS: { map: MapKey; id: string; label: string; x: number; z: number; r
   { map: 'iseung', id: 'to-jeo-1', label: '저승으로 돌아가기', x: -10.8, z: 0.2, r: 1.4, to: 'jeoseung', spawn: [0, -6.8, Math.PI] },
   { map: 'shop', id: 'to-jeo-2', label: '마당으로 나가기', x: 0, z: 3.6, r: 1.0, to: 'jeoseung', spawn: [5.6, -3.5, -Math.PI / 2] },
   { map: 'court', id: 'to-jeo-3', label: '마당으로 나가기', x: 4.5, z: 4.4, r: 1.1, to: 'jeoseung', spawn: [-7.4, -6.0, Math.PI / 2] },
+  { map: 'jeoseung', id: 'to-reborn', label: '來世門 · 사후세계로', x: 4.2, z: -7.4, r: 1.2, to: 'reborn', spawn: [0, 3.4, Math.PI] },
+  { map: 'reborn', id: 'to-heaven', label: '구름다리 · 천국으로', x: 5.2, z: -4.2, r: 1.2, to: 'heaven', spawn: [0, 3.2, Math.PI] },
+  { map: 'reborn', id: 'to-hell', label: '붉은 계단 · 지옥 교화원으로', x: -5.2, z: -4.2, r: 1.2, to: 'hell', spawn: [0, 3.2, Math.PI] },
+  { map: 'reborn', id: 'to-jeo-4', label: '저승 마당으로', x: -5.6, z: 2.4, r: 1.2, to: 'jeoseung', spawn: [4.2, -6.4, Math.PI] },
+  { map: 'heaven', id: 'to-reborn-1', label: '환생 대기소로', x: -7.0, z: 2.2, r: 1.2, to: 'reborn', spawn: [4.2, -3.2, Math.PI] },
+  { map: 'hell', id: 'to-reborn-2', label: '환생 대기소로', x: 6.8, z: 3.0, r: 1.2, to: 'reborn', spawn: [-4.2, -3.2, Math.PI] },
 ];
 const SEAT = V(0, 0, 1.35);
+const GUIDE_POS: Record<'heaven' | 'reborn' | 'hell', [number, number]> = { heaven: [-1.6, 1.6], reborn: [2.4, 2.4], hell: [2.8, 1.2] };
+/** 사후세계 주민 자리 (맵 원점 기준) */
+const AFTER_SLOTS: Record<'heaven' | 'reborn' | 'hell', [number, number][]> = {
+  heaven: [[-1.2, -1.0], [0.8, 0.6], [-5.0, -2.6], [5.6, -0.4], [-2.8, 1.4], [3.0, 1.6], [-6.0, 0.8], [6.4, -2.6], [0.0, -2.4], [-4.4, 2.8], [4.6, 3.0], [1.6, -0.9]],
+  reborn: [[-3.3, -0.65], [-2.4, -0.65], [3.3, -0.65], [2.4, 1.25], [-3.3, 3.15], [4.2, 1.25], [-4.2, 1.25], [3.3, 3.15], [-1.4, -3.8], [1.4, -3.8], [0, 2.0], [-2.4, 3.15]],
+  hell: [[-3.0, -4.6], [-0.6, -4.4], [1.6, -4.6], [-4.6, 0.2], [4.4, 0.4], [-2.0, 1.6], [2.0, 1.8], [5.6, -0.8], [-5.6, -0.8], [0, 2.6], [3.4, -4.2], [-4.6, 2.6]],
+};
 
 export class World {
   renderer!: THREE.WebGLRenderer;
@@ -689,7 +705,8 @@ export class World {
     const extraCircles: [number, number, number][] = this.mapId === 'jeoseung'
       ? this.queue.map((q) => [q.ch.root.position.x, q.ch.root.position.z, 0.28])
       : this.mapId === 'iseung' ? this.livingChars.map((c) => [c.root.position.x - o.x, c.root.position.z - o.z, 0.3])
-      : this.mapId === 'court' ? this.decorList.map((d) => [d.x, d.z, d.r * 0.8]) : [];
+      : this.mapId === 'court' ? this.decorList.map((d) => [d.x, d.z, d.r * 0.8])
+      : this.afterChars.filter((a) => a.place === this.mapId).map((a) => [a.ch.root.position.x, a.ch.root.position.z, 0.28]);
     for (const [x0, z0, x1, z1] of def.rects) {
       if (p.x > x0 - R && p.x < x1 + R && p.z > z0 - R && p.z < z1 + R) {
         const dl = p.x - (x0 - R), dr = x1 + R - p.x, dt = p.z - (z0 - R), db = z1 + R - p.z;
@@ -732,6 +749,17 @@ export class World {
       c.root.rotation.y += (want - c.root.rotation.y) * Math.min(1, dt * 5);
       c.update(t, dt);
     });
+    if (this.mapId === 'heaven' || this.mapId === 'reborn' || this.mapId === 'hell') {
+      const o2 = ORIGIN[this.mapId];
+      this.afterChars.filter((a) => a.place === this.mapId).forEach((a) => {
+        const dx = root.position.x - o2.x - a.ch.root.position.x, dz = root.position.z - o2.z - a.ch.root.position.z;
+        const want = Math.hypot(dx, dz) < 2.4 ? Math.atan2(dx, dz) : (a.ch.root.userData.face as number) ?? 0;
+        a.ch.root.rotation.y += (want - a.ch.root.rotation.y) * Math.min(1, dt * 5);
+        a.ch.update(t, dt);
+      });
+      this.guides[this.mapId]?.update(t, dt);
+      this.taskObjs.forEach((g) => { g.rotation.y = t * 2; g.position.y = 0.9 + Math.sin(t * 3) * 0.08; });
+    }
     this.evidenceObjs.forEach((g, id) => { g.rotation.y = t * 1.5; g.position.y = 0.6 + Math.sin(t * 2.4 + id.length) * 0.06; });
     // 망자들은 가까이 오면 플레이어를 바라본다
     this.queue.forEach((q) => {
@@ -770,6 +798,12 @@ export class World {
       all.push({ id: 'decorate', kind: 'decorate', label: '재판장 꾸미기', x: -4.6 + o.x, z: 3.6 + o.z, r: 1.2 });
     } else if (this.mapId === 'shop') {
       all.push({ id: 'merchant', kind: 'merchant', label: '구름 할멈과 거래하기', x: o.x, z: -1.2 + o.z, r: 1.3 });
+    } else if (this.mapId === 'heaven' || this.mapId === 'reborn' || this.mapId === 'hell') {
+      const m = this.mapId;
+      all.push(...this.afterChars.filter((a) => a.place === m).map((a) => ({ id: a.id, kind: 'afterSoul' as const, label: '안부 묻기', x: a.ch.root.position.x + o.x, z: a.ch.root.position.z + o.z, r: 1.0 })));
+      all.push(...[...this.taskObjs].filter(([, g]) => g.userData.place === m).map(([id, g]) => ({ id, kind: 'task' as const, label: '운영 과제', x: g.position.x + o.x, z: g.position.z + o.z, r: 1.0 })));
+      const gp = GUIDE_POS[m];
+      all.push({ id: 'guide-' + m, kind: 'guide', label: '안내인에게 묻기', x: gp[0] + o.x, z: gp[1] + o.z, r: 1.1 });
     } else if (this.mapId === 'iseung') {
       all.push(...this.livingChars.map((c) => ({ id: c.root.userData.npcId as string, kind: 'living' as const, label: `${c.root.userData.npcName}에게 말 걸기`, x: c.root.position.x, z: c.root.position.z, r: 1.15 })));
       all.push(...[...this.evidenceObjs].map(([id, g]) => ({ id, kind: 'evidence' as const, label: '조사하기', x: g.position.x + o.x, z: g.position.z + o.z, r: 1.0 })));
@@ -825,6 +859,22 @@ export class World {
     cd.position.set(-8.75, 0, -6.4);
     cd.rotation.y = Math.PI / 2;
     this.jeo.add(cd);
+    // 사후세계
+    ([['heaven', buildHeaven()], ['reborn', buildReborn()], ['hell', buildHell()]] as ['heaven' | 'reborn' | 'hell', THREE.Group][]).forEach(([k, grp]) => {
+      grp.position.copy(ORIGIN[k]);
+      this.scene.add(grp);
+      this.mapGroups[k] = grp;
+      grp.traverse((c) => { if (c.name === 'wheel' || c.name === 'drift' || c.name === 'river') this.animObjs.push(c); });
+      const guide = k === 'heaven' ? buildGhost(3, 1.3) : buildDokkaebi();
+      const gp = GUIDE_POS[k];
+      guide.root.position.set(gp[0], k === 'heaven' ? 1.4 : 0, gp[1]);
+      guide.root.rotation.y = 0;
+      grp.add(guide.root);
+      this.guides[k] = guide;
+    });
+    const ag = buildAfterGate();
+    ag.position.set(4.2, 0, -8.1);
+    this.jeo.add(ag);
     // 이승 사람들
     LIVING.forEach((n, i) => {
       const ch = buildHuman(n.look, 40 + i);
@@ -842,8 +892,9 @@ export class World {
     (Object.keys(this.mapGroups) as MapKey[]).forEach((k) => (this.mapGroups[k].visible = k === m));
     this.livingChars.forEach((c) => (c.root.visible = m === 'iseung'));
     if (this.merchant) this.merchant.root.visible = m === 'shop';
-    const fog = { jeoseung: '#3d2c5c', iseung: '#3a3058', court: '#4a3048', shop: '#3a2c40' }[m];
-    (this.scene.fog as THREE.FogExp2).density = m === 'jeoseung' ? 0.028 : m === 'iseung' ? 0.03 : 0.012;
+    const fog = { jeoseung: '#3d2c5c', iseung: '#3a3058', court: '#4a3048', shop: '#3a2c40', heaven: '#e8d8e0', reborn: '#2c3a4a', hell: '#4a1e28' }[m];
+    (this.scene.fog as THREE.FogExp2).density = m === 'jeoseung' ? 0.028 : m === 'iseung' ? 0.03 : m === 'heaven' ? 0.02 : 0.016;
+    if (this.shotName === 'explore') this.setMood(m === 'heaven' ? 'dawn' : m === 'hell' ? 'hell' : 'night');
     this.moodTarget.fog = new THREE.Color(fog);
   }
 
@@ -878,6 +929,51 @@ export class World {
       this.evidenceObjs.set(e.id, g);
     });
   }
+
+  animObjs: THREE.Object3D[] = [];
+  guides = {} as Record<'heaven' | 'reborn' | 'hell', Character>;
+  afterChars: { id: string; place: 'heaven' | 'reborn' | 'hell'; ch: Character; seed: number }[] = [];
+  taskObjs = new Map<string, THREE.Group>();
+
+  /** 판결받은 망자들을 사후세계에 배치 */
+  setAfterlife(list: { id: string; look: CharacterLook; place: 'heaven' | 'reborn' | 'hell'; seed: number; upset: boolean }[]) {
+    const key = (l: { id: string; place: string }) => `${l.id}@${l.place}`;
+    const keep = new Set(list.map(key));
+    this.afterChars = this.afterChars.filter((a) => { if (keep.has(key(a))) return true; a.ch.root.parent?.remove(a.ch.root); a.ch.dispose(); return false; });
+    const used: Record<string, number> = { heaven: 0, reborn: 0, hell: 0 };
+    list.forEach((l) => {
+      let rec = this.afterChars.find((a) => key(a) === key(l));
+      if (!rec) {
+        const ch = buildHuman(l.look, l.seed);
+        this.mapGroups[l.place].add(ch.root);
+        rec = { id: l.id, place: l.place, ch, seed: l.seed };
+        this.afterChars.push(rec);
+      }
+      const slot = AFTER_SLOTS[l.place][used[l.place]++ % AFTER_SLOTS[l.place].length];
+      rec.ch.root.position.set(slot[0], 0, slot[1]);
+      rec.ch.setExpression(l.upset ? 'sad' : l.place === 'hell' ? 'neutral' : 'happy');
+      rec.ch.root.userData.face = Math.atan2(-slot[0], 2 - slot[1]) * 0.5;
+    });
+  }
+
+  setTasks(list: { id: string; place: 'heaven' | 'reborn' | 'hell'; x: number; z: number }[]) {
+    const keep = new Set(list.map((t) => t.id));
+    for (const [id, g] of this.taskObjs) if (!keep.has(id)) { g.parent?.remove(g); this.taskObjs.delete(id); }
+    list.forEach((t) => {
+      if (this.taskObjs.has(t.id)) return;
+      const g = new THREE.Group();
+      g.add(new THREE.Mesh(new THREE.TetrahedronGeometry(0.2), new THREE.MeshBasicMaterial({ color: '#ffe7a8' })));
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softSprite('dot'), color: '#ffcf6a', transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+      halo.scale.setScalar(1.2);
+      g.add(halo);
+      g.position.set(t.x, 0.9, t.z);
+      g.userData.place = t.place;
+      this.mapGroups[t.place].add(g);
+      this.taskObjs.set(t.id, g);
+    });
+  }
+
+  afterTalk(id: string, ms?: number) { this.afterChars.find((a) => a.id === id && a.place === this.mapId)?.ch.talk(ms); }
 
   livingTalk(id: string, ms?: number) { this.livingChars.find((c) => c.root.userData.npcId === id)?.talk(ms); }
 
@@ -1162,6 +1258,12 @@ export class World {
 
     this.effects = this.effects.filter((e) => e.update(t, dt));
     this.sky.position.copy(this.camera.position);
+    this.animObjs.forEach((o) => {
+      if (!o.parent?.visible && !o.parent?.parent?.visible) return;
+      if (o.name === 'wheel') o.rotation.z = t * 0.15;
+      else if (o.name === 'drift') o.position.y += Math.sin(t * 0.8 + o.position.x) * 0.002;
+      else if (o.name === 'river') ((o as THREE.Mesh).material as THREE.MeshToonMaterial).emissiveIntensity = 0.8 + Math.sin(t * 1.5) * 0.15;
+    });
     if (this.mapGroups.court?.visible) this.decorObjs.forEach((d, i) => animateItem(d.obj, t, i));
     Object.values(this.setFx).forEach((fx) => {
       const pts = fx as THREE.Points;
