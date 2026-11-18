@@ -6,7 +6,62 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { PERSONAS } from '../server-data/personas.js';
 
-const MODEL = 'claude-sonnet-5-5';
+/** 가장 저렴한 모델: 질문 1회에 약 0.02원 수준 (입력 ~600토큰, 출력 ~120토큰) */
+const MODEL = 'claude-haiku-5-5';
+
+/**
+ * 비용 보호 장치 (서버 인스턴스 메모리 기준).
+ * - 같은 IP: 10분에 PER_IP_10MIN 회, 하루에 PER_IP_DAY 회
+ * - 전체: 하루에 DAILY_LIMIT 회 (환경변수 AI_DAILY_LIMIT 로 조정, 기본 2000)
+ * - AI_ENABLED=0 이면 AI 심문을 끄고 모두 오프라인 질문 모드로 돌린다
+ * 한도를 넘으면 429 를 돌려주고, 게임은 자동으로 오프라인 질문 모드로 바뀐다.
+ * 확실한 상한은 Anthropic 콘솔의 월 사용 한도(Spend limit)로 건다.
+ */
+const PER_IP_10MIN = 15;
+const PER_IP_DAY = 60;
+const DAILY_LIMIT = Math.max(0, Number(process.env.AI_DAILY_LIMIT ?? 2000) || 0);
+
+const ipHits = new Map<string, number[]>();
+const ipDay = new Map<string, number>();
+let dayKey = '';
+let dayCount = 0;
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function allow(ip: string): boolean {
+  const d = today();
+  if (d !== dayKey) {
+    dayKey = d;
+    dayCount = 0;
+    ipDay.clear();
+    ipHits.clear();
+  }
+  if (dayCount >= DAILY_LIMIT) return false;
+  if ((ipDay.get(ip) ?? 0) >= PER_IP_DAY) return false;
+  const now = Date.now();
+  const hits = (ipHits.get(ip) ?? []).filter((t) => now - t < 10 * 60_000);
+  if (hits.length >= PER_IP_10MIN) {
+    ipHits.set(ip, hits);
+    return false;
+  }
+  hits.push(now);
+  ipHits.set(ip, hits);
+  ipDay.set(ip, (ipDay.get(ip) ?? 0) + 1);
+  dayCount++;
+  return true;
+}
+
+function clientIp(req: Req): string {
+  const h = req.headers ?? {};
+  const raw = h['x-forwarded-for'] ?? h['x-real-ip'] ?? '';
+  return String(Array.isArray(raw) ? raw[0] : raw).split(',')[0].trim() || 'unknown';
+}
+
+function enabled(): boolean {
+  return !!process.env.ANTHROPIC_API_KEY && process.env.AI_ENABLED !== '0' && DAILY_LIMIT > 0;
+}
 
 const SCHEMA = {
   type: 'object',
@@ -19,7 +74,7 @@ const SCHEMA = {
   additionalProperties: false,
 } as const;
 
-interface Req { method?: string; body?: unknown }
+interface Req { method?: string; body?: unknown; headers?: Record<string, string | string[] | undefined> }
 interface Res { status(code: number): Res; json(body: unknown): void; setHeader(k: string, v: string): void }
 
 function systemPrompt(id: string): string | null {
@@ -49,14 +104,26 @@ function systemPrompt(id: string): string | null {
 export default async function handler(req: Req, res: Res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'GET') {
-    res.status(process.env.ANTHROPIC_API_KEY ? 200 : 503).json({ ok: !!process.env.ANTHROPIC_API_KEY });
+    const ok = enabled() && dayCount < DAILY_LIMIT;
+    res.status(ok ? 200 : 503).json({ ok });
     return;
   }
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'method' });
     return;
   }
-  const body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as {
+  if (!enabled()) {
+    res.status(503).json({ error: 'disabled' });
+    return;
+  }
+  let raw: unknown = req.body;
+  try {
+    if (typeof raw === 'string') raw = JSON.parse(raw);
+  } catch {
+    res.status(400).json({ error: 'bad request' });
+    return;
+  }
+  const body = raw as {
     soulId?: string; question?: string; history?: { role: string; text: string }[];
   };
   const id = String(body?.soulId ?? '');
@@ -66,10 +133,14 @@ export default async function handler(req: Req, res: Res) {
     res.status(400).json({ error: 'bad request' });
     return;
   }
+  if (!allow(clientIp(req))) {
+    res.status(429).json({ error: 'limit' });
+    return;
+  }
   const history = (Array.isArray(body.history) ? body.history : [])
     .filter((h) => h && (h.role === 'player' || h.role === 'npc'))
     .slice(-8);
-  const messages: Anthropic.Beta.BetaMessageParam[] = [];
+  const messages: Anthropic.MessageParam[] = [];
   for (const h of history) {
     const role = h.role === 'player' ? 'user' : 'assistant';
     const text = String(h.text).slice(0, 300);
@@ -83,14 +154,14 @@ export default async function handler(req: Req, res: Res) {
 
   try {
     const client = new Anthropic({ timeout: 5000, maxRetries: 0 });
-    const msg = await client.beta.messages.create({
+    const msg = await client.messages.create({
       model: MODEL,
-      max_tokens: 400,
+      max_tokens: 300,
       system,
       messages,
+      // 짧은 대사라 생각 단계를 끄고 low 로 토큰을 아낀다
+      thinking: { type: 'disabled' },
       output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
     });
     if (msg.stop_reason === 'refusal') throw new Error('refusal');
     const text = msg.content.find((b) => b.type === 'text');

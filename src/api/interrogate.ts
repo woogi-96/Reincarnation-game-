@@ -51,8 +51,26 @@ export async function probeAi(): Promise<boolean> {
   }
 }
 
+/** 한 기기에서 하루에 쓸 수 있는 AI 질문 수 (서버 한도와 별도로 브라우저에서도 아낀다) */
+const LOCAL_DAILY = 40;
+const LOCAL_KEY = 'jeoseung.aiQuota';
+
+export class AiLimitError extends Error {}
+
+function takeLocalQuota(): boolean {
+  try {
+    const d = new Date().toISOString().slice(0, 10);
+    const cur = JSON.parse(localStorage.getItem(LOCAL_KEY) || '{}') as { d?: string; n?: number };
+    const n = cur.d === d ? cur.n ?? 0 : 0;
+    if (n >= LOCAL_DAILY) return false;
+    localStorage.setItem(LOCAL_KEY, JSON.stringify({ d, n: n + 1 }));
+  } catch { /* 저장소를 못 쓰면 서버 한도만 적용 */ }
+  return true;
+}
+
 /** SPEC 6.3 — 실패(오류·5초 타임아웃·JSON 파싱 실패) 시 throw → 호출 측에서 오프라인 전환 */
 export async function interrogate(soulId: string, question: string, history: ChatLine[]): Promise<NpcReply> {
+  if (!takeLocalQuota()) throw new AiLimitError('local');
   return withTimeout(5500, async (signal) => {
     const r = await fetch(`${apiBase()}/api/interrogate`, {
       method: 'POST',
@@ -60,6 +78,7 @@ export async function interrogate(soulId: string, question: string, history: Cha
       body: JSON.stringify({ soulId, question, history: history.filter((h) => h.role !== 'system').slice(-8) }),
       signal,
     });
+    if (r.status === 429) throw new AiLimitError('server');
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const j = (await r.json()) as NpcReply;
     if (typeof j.reply !== 'string' || !j.reply) throw new Error('bad json');

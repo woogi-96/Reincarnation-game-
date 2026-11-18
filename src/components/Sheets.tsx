@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useGame } from '../App';
 import { DAYS } from '../data/days';
 import { currentSoul, MAX_QUESTIONS, QUESTION_COST } from '../state/gameReducer';
-import { interrogate } from '../api/interrogate';
+import { interrogate, AiLimitError } from '../api/interrogate';
 import { EVIDENCE, TRIALS } from '../data/world';
 import { sfx } from '../audio/sfx';
 import { Btn, Portrait } from './common';
@@ -56,10 +56,15 @@ export function InterrogateSheet() {
     try {
       const r = await interrogate(soul.id, qText, history);
       dispatch({ type: 'ASK_ANSWER', text: r.reply, reveal: r.revealTruth, suspicion: r.suspicion });
-    } catch {
+    } catch (e) {
       dispatch({ type: 'ASK_FAIL' });
       dispatch({ type: 'AI_MODE', mode: 'offline' });
-      dispatch({ type: 'SYSTEM', text: 'AI 연결이 불안정해 오프라인 질문 모드로 전환했습니다. (질문 횟수·시간은 차감되지 않았습니다)' });
+      dispatch({
+        type: 'SYSTEM',
+        text: e instanceof AiLimitError
+          ? '오늘 쓸 수 있는 AI 질문을 다 썼습니다. 오프라인 질문 모드로 계속합니다. (질문 횟수·시간은 차감되지 않았습니다)'
+          : 'AI 연결이 불안정해 오프라인 질문 모드로 전환했습니다. (질문 횟수·시간은 차감되지 않았습니다)',
+      });
     }
   };
 

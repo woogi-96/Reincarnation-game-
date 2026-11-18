@@ -57,6 +57,9 @@ URL 옵션:
    - `POST`: `{ soulId, question, history }`를 받아 `{ reply, revealTruth, suspicion }`를 돌려줍니다.
 3. 페르소나는 `server-data/personas.ts`에만 있습니다. 서버는 `soulId`로만 찾고, 클라이언트가 보낸 설정은 신뢰하지 않습니다.
 4. 키가 없거나 오류가 나거나 5초가 지나면 자동으로 오프라인 질문 모드가 됩니다.
+5. 비용 절약: 가장 저렴한 `claude-haiku-5-5` 모델을 씁니다(질문 1회 약 0.2원). IP·기기·하루 전체 횟수 제한이 있습니다.
+
+배포 단계와 무료로 운영하는 방법은 [docs/DEPLOY.md](docs/DEPLOY.md)에 있습니다.
 
 ## 폴더 구조
 ```
