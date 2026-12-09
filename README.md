@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="design/screenshots.jpg" alt="저승 접수창구 게임 화면">
+</p>
+
 # 저승 접수창구
 
 > 야근하다 쓰러져 눈을 떠 보니 저승이었다. 그런데 일손이 모자란단다.
