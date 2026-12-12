@@ -638,6 +638,7 @@ export class World {
   camPitch = 0.42;
   camDist = 5.6;
   camDistCur = 5.6;
+  camLift = 0;
   lastDrag = -10;
   camRay = new THREE.Raycaster();
 
@@ -773,7 +774,7 @@ export class World {
       form?.setMotion?.(wk > 0 && wk < 1 ? 'walk' : 'idle', this.walkPhase, 0.8);
     }
     this.playerRoot.position.y = Math.sin(Math.min(1, t / T1) * Math.PI) * 0.25;
-    this.camDist += (3.2 - this.camDist) * Math.min(1, dt * 1.5);
+    this.camDist += (4.8 - this.camDist) * Math.min(1, dt * 1.5);
     // 섬광 후 맵 전환
     this.paint.uniforms.uFlash.value = t > T1 - 0.35 && t < T1 + 0.5 ? Math.max(0, 1 - Math.abs(t - T1) / 0.4) * 0.85 : this.paint.uniforms.uFlash.value;
     (this.paint.uniforms.uFlashColor.value as THREE.Color).set(tr.toK > 0.5 ? '#c8d8ff' : '#fff0d0');
@@ -844,7 +845,7 @@ export class World {
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.0045, 0.18, 0.85);
     this.lastDrag = this.clock.elapsedTime;
   }
-  zoom(f: number) { this.camDist = THREE.MathUtils.clamp(this.camDist * f, 2.4, 11); }
+  zoom(f: number) { this.camDist = THREE.MathUtils.clamp(this.camDist * f, 4.6, 7.5); } // 너무 가까이 붙지 않게
 
   /** 오늘 줄 선 망자들 (앞에서부터) */
   setQueue(list: { id: string; look: CharacterLook; seed: number }[]) {
@@ -1503,28 +1504,41 @@ export class World {
     // 걸음 흔들림·부유는 카메라에 전달하지 않는다 (점프만 일부 반영)
     this.followTarget.lerp(V(p.x, this.jumpY * 0.4, p.z), 0.12);
     const target = this.followTarget.clone().add(V(0, 1.05, 0));
-    const cp = Math.cos(this.camPitch), sp2 = Math.sin(this.camPitch);
-    const dir = V(Math.sin(this.camYaw) * cp, sp2, Math.cos(this.camYaw) * cp);
-    let dist = this.camDist;
-    // 카메라 충돌: 벽·건물에 가리면 캐릭터 쪽으로 당긴다
+    // 카메라 충돌: 줌인(거리 당기기) 대신 카메라를 위로 들어 올려 장애물 너머로 본다
+    const dist = this.camDist;
     const grp = this.mapGroups[this.mapId];
-    if (grp) {
-      this.camRay.set(target, dir);
+    const blocked = (pitch: number): number => {
+      if (!grp) return Infinity;
+      const c = Math.cos(pitch);
+      this.camRay.set(target, V(Math.sin(this.camYaw) * c, Math.sin(pitch), Math.cos(this.camYaw) * c));
       this.camRay.camera = this.camera;
       this.camRay.far = dist;
-      const hits = this.camRay.intersectObject(grp, true);
-      for (const h of hits) {
+      for (const h of this.camRay.intersectObject(grp, true)) {
         const o = h.object as THREE.Mesh;
         if (o.name === '__outline' || (o as unknown as THREE.Sprite).isSprite || (o as unknown as THREE.Points).isPoints) continue;
         const mt = o.material as THREE.Material;
         if (mt && (mt.transparent || mt.side === THREE.BackSide)) continue;
         if (o.userData.noCam) continue;
-        dist = Math.max(1.2, h.distance - 0.35);
-        break;
+        return h.distance;
       }
+      return Infinity;
+    };
+    let lift = 0;
+    let wantDist = dist;
+    if (blocked(this.camPitch) < dist) {
+      let found = false;
+      for (const add of [0.15, 0.3, 0.45, 0.6]) {
+        const pit = Math.min(1.25, this.camPitch + add);
+        if (blocked(pit) >= dist) { lift = pit - this.camPitch; found = true; break; }
+      }
+      // 위로도 막혀 있으면(실내 천장 등) 아주 조금만 당긴다
+      if (!found) { lift = 0.3; wantDist = Math.max(dist * 0.8, Math.min(dist, blocked(this.camPitch + 0.3) - 0.3)); }
     }
-    // 거리 변화는 부드럽게: 가려지면 빨리 당기고, 풀리면 천천히 물러난다
-    this.camDistCur += (dist - this.camDistCur) * (dist < this.camDistCur ? 0.35 : 0.05);
+    this.camLift += (lift - this.camLift) * 0.08;
+    this.camDistCur += (wantDist - this.camDistCur) * 0.06;
+    const pit = this.camPitch + this.camLift;
+    const cp = Math.cos(pit), sp2 = Math.sin(pit);
+    const dir = V(Math.sin(this.camYaw) * cp, sp2, Math.cos(this.camYaw) * cp);
     const pos = target.clone().add(dir.multiplyScalar(this.camDistCur));
     pos.y = Math.max(0.35, pos.y);
     return { pos, target, fov: base.fov, centerY: 0.5 };
